@@ -1,0 +1,69 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+name: E2E
+
+on:
+  push:
+    branches: [ "main", "e2e/**" ]
+  pull_request:
+    branches: [ "main" ]
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  studio-e2e:
+    name: Studio E2E (Kind / Substrate)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+
+      - name: Set up Go
+        uses: actions/setup-go@f111f3307d8850f501ac008e886eec1fd1932a34 # v5.3.0
+        with:
+          go-version-file: go.mod
+
+      - name: Run Studio end-to-end smoke test
+        run: make test-e2e KEEP_CLUSTER=true
+
+      - name: Collect diagnostics on failure
+        if: failure()
+        env:
+          KUBECONFIG: .tmp/e2e/kubeconfig
+        run: |
+          if [[ -f .tmp/e2e/studio.log ]]; then
+            echo "=== studio.log (tail) ==="
+            tail -n 200 .tmp/e2e/studio.log || true
+          fi
+          [[ -f "${KUBECONFIG}" ]] || exit 0
+          kubectl get pods -A -o wide || true
+          kubectl -n ax-system logs deployment/ax-server --tail=200 || true
+          kubectl -n ate-system logs deployment/ate-api-server --all-containers --tail=200 || true

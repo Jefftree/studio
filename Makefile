@@ -19,7 +19,7 @@ VERSION ?= dev
 BINARY ?= bin/ax-studio
 PLATFORMS ?= linux/amd64 linux/arm64 darwin/amd64 darwin/arm64
 
-.PHONY: all build dist test verify clean
+.PHONY: all build dist test test-e2e verify clean
 
 all: build
 
@@ -45,6 +45,9 @@ dist:
 test:
 	@set -e; for suite in ux/tests/smoke_*.cjs; do echo "==> node $$suite"; node "$$suite" > /dev/null || { node "$$suite" | tail -n 20; exit 1; }; done
 	go test -race -count=1 ./...
+
+test-e2e:
+	./hack/test-e2e.sh
 
 verify: test
 	gofmt -s -w .

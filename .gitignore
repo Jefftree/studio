@@ -1,4 +1,5 @@
 /bin/
 /dist/
 /out/
+/.tmp/
 .DS_Store
