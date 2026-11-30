@@ -244,6 +244,9 @@ function checkAX(doc) {
     if (type === 'TlsPassthroughRule' && !v.ports) throw new Error(`${at}: ports is required`);
     if (type === 'CredentialHeader' && (!v.header || !v.credentialUri)) throw new Error(`${at}: header and credentialUri are required`);
     if (type === 'GitRepo' && !v.repo) throw new Error(`${at}: repo is required`);
+    if (type === 'WorkspaceSpec' && v.setup && ((v.setup.git || []).length || (v.setup.files || []).length || v.setup.skills || (v.setup.commands || []).length) && !(v.profile && (v.profile.image || (v.profile.ateTemplate && v.profile.ateTemplate.name)))) {
+      throw new Error('spec.profile: image or ateTemplate.name is required when spec.setup has steps');
+    }
   };
   walk(doc, doc.kind, '');
   return doc;
@@ -254,7 +257,7 @@ const docOf = (docs, kind) => docs.find((x) => x.kind === kind);
 
 function makeBackend(opts) {
   const B = Object.assign({
-    calls: [], posts: [], ax: [], applied: [], secrets: [], storedKeys: ['gemini-api-creds/GEMINI_API_KEY', 'anthropic-api-creds/ANTHROPIC_API_KEY'], es: null, token: 1, offline: false, noAx: false, goalField: 'text', installed: {}, running: null,
+    calls: [], posts: [], ax: [], applied: [], secrets: [], storedKeys: ['gemini-api-creds/GEMINI_API_KEY', 'anthropic-api-creds/ANTHROPIC_API_KEY'], es: null, token: 1, offline: false, noAx: false, prewarm: true, goalField: 'text', installed: {}, running: null,
     env: envRunning(),
     tasks: {
       'ax-local': [
@@ -352,6 +355,14 @@ function makeBackend(opts) {
         } else {
           const arr = doc.kind === 'Workspace' ? B.workspaces : B.gatewayList;
           const at = arr.findIndex((x) => x.metadata.name === name);
+          if (doc.kind === 'Workspace' && at >= 0 && arr[at].status && arr[at].status.phase === 'Failed') {
+            return fail(k, `rpc error: code = FailedPrecondition desc = workspace default/${name} failed setup; delete and recreate it`);
+          }
+          if (doc.kind === 'Workspace' && B.failWsSetup) {
+            const failed = { kind: 'Workspace', metadata: { name, atespace: 'default' }, spec: doc.spec, status: { phase: 'Failed' } };
+            if (at >= 0) arr[at] = failed; else arr.push(failed);
+            return fail(k, 'rpc error: code = FailedPrecondition desc = preparing workspace: git clone failed');
+          }
           const res = Object.assign({ kind: doc.kind, metadata: { name, atespace: 'default' }, spec: doc.spec }, doc.kind === 'Workspace' ? { status: { phase: 'Ready' } } : {});
           if (at >= 0) arr[at] = res; else arr.push(res);
           if (at >= 0) { out.push(`${doc.kind.toLowerCase()}.ax.io/${name} unchanged`); continue; }
@@ -1025,7 +1036,8 @@ const fire = async (el, type, ev) => { for (const fn of el.on[type] || []) await
     const A = api.LIVE_AGENTS.antigravity;
     if (d.preset !== 'antigravity' || d.image !== A.image || d.net !== 'allow' || d.command !== '') throw new Error(JSON.stringify([d.preset, d.image, d.net, d.command]));
     need(api.liveNewIssues(d).join(' | '), ['Describe the goal: the agent works from it.']);
-    need(main(p), ['aria-checked="true" data-action="live-new-net" data-net="allow"', 'Gemini API key', "Leave empty if it&#39;s already stored", 'storage.googleapis.com', 'id="live-new-preset-key"', 'id="nt-creds-0-value"', 'type="password"']);
+    need(main(p), ['aria-checked="true" data-action="live-new-net" data-net="allow"', 'Gemini API key', "Leave empty if it&#39;s already stored", 'id="live-new-preset-key"', 'id="nt-creds-0-value"', 'type="password"']);
+    if (!/^ghcr\.io\/agentexecutor\/agy-cli@sha256:[0-9a-f]{64}$/.test(A.image) || d.tls.length) throw new Error(JSON.stringify([A.image, d.tls]));
     d.goal = 'Make the signer tests pass.\nExplain what was wrong.';
     const name = api.liveDraftName(d);
     if (!/^make-the-signer-tests-ab[0-9a-f]{2}$/.test(name)) throw new Error('name: ' + name);
@@ -1034,11 +1046,10 @@ const fire = async (el, type, ev) => { for (const fn of el.on[type] || []) await
     const gw = docOf(docs, 'Gateway'), t = docOf(docs, 'Task');
     if (gw.metadata.name !== `gw-${name}`) throw new Error(gw.metadata.name);
     const egress = [
-      { tlsPassthrough: { hostnames: ['storage.googleapis.com'], ports: { numbers: [443] } } },
       { https: { hostnames: ['generativelanguage.googleapis.com'], effects: { replaceHeaders: [{ header: 'x-goog-api-key', credentialUri: 'ate-secret://k8s.io/default/ax-system/gemini-api-creds/GEMINI_API_KEY' }] } } },
     ];
     if (JSON.stringify(gw.spec.egress) !== JSON.stringify(egress)) throw new Error(JSON.stringify(gw.spec.egress));
-    const spec = { profile: { image: A.image, resources: { limits: { cpu: '2', memory: '4Gi' } } }, env: [{ name: 'GEMINI_API_KEY', value: 'placeholder' }, { name: 'AGY_RUNTIME_INSTALL', value: 'true' }],
+    const spec = { profile: { image: A.image, resources: { limits: { cpu: '2', memory: '4Gi' } } }, env: [{ name: 'GEMINI_API_KEY', value: 'placeholder' }],
       debug: true, goal: { text: 'Make the signer tests pass.\nExplain what was wrong.\n' }, gateway: { name: `gw-${name}` } };
     if (JSON.stringify(t.spec) !== JSON.stringify(spec)) throw new Error(JSON.stringify(t.spec));
   });
@@ -1108,7 +1119,7 @@ const fire = async (el, type, ev) => { for (const fn of el.on[type] || []) await
     need(main(p), ['aria-checked="true" data-action="live-new-ws" data-ws="new"', 'Git repos', 'id="nt-git-0-repo"', '<span>Ref</span>', '<span>Folder</span>', '<span>Depth</span>',
       'Setup commands', 'data-action="live-new-setup-pick" data-cmd="npm ci"',
       'id="live-new-adv-ws"', 'More workspace options', 'Files', 'AGENTS.md',
-      'Skills', 'id="live-new-skills-path"', 'Setup network', 'id="sel-live-new-setup-gw"', "AX on this computer doesn't support one yet",
+      'Skills', 'id="live-new-skills-path"', 'Setup network', 'id="sel-live-new-setup-gw"', "Empty uses the task's own Gateway when it has one",
       'MCP servers', 'spec.<wbr>setup.<wbr>git', 'spec.<wbr>setup.<wbr>skills', 'spec.<wbr>mcp.<wbr>servers']);
     need(api.liveNewIssues(d).join(' | '), ['Add something to the new workspace']);
     Object.assign(d, {
@@ -1127,12 +1138,14 @@ const fire = async (el, type, ev) => { for (const fn of el.on[type] || []) await
     const docs = axDocs(api.liveNewYAML(d, 'text', {}));
     if (docs.map((x) => x.kind).join() !== 'Gateway,Workspace,Task') throw new Error(docs.map((x) => x.kind).join());
     const ws = docOf(docs, 'Workspace');
-    if (ws.metadata.name !== `ws-${name}` || Object.keys(ws.spec).join() !== 'setup,mcp' || Object.keys(ws.spec.setup).join() !== 'git,files,skills,commands') throw new Error(JSON.stringify(ws));
+    if (ws.metadata.name !== `ws-${name}` || Object.keys(ws.spec).join() !== 'profile,setup,mcp' || Object.keys(ws.spec.setup).join() !== 'git,files,skills,commands,gateway') throw new Error(JSON.stringify(ws));
+    if (JSON.stringify(ws.spec.profile) !== JSON.stringify({ image: api.LIVE_SHELL_IMAGE })) throw new Error(JSON.stringify(ws.spec.profile));
     const setup = {
       git: [{ name: 'api', repo: 'https://github.com/acme/api.git', dir: '.', depth: 1, ref: 'dev' }, { name: 'shared-lib', repo: 'https://gitlab.example.com/acme/shared-lib.git' }],
       files: [{ path: 'AGENTS.md', content: 'Run the tests with npm test.\nNever push to main.\n' }],
       skills: { registries: [{ provider: 'github', project: 'acme/skills', query: 'review' }], path: '.ax/skills' },
       commands: ['npm ci', 'npm run build'],
+      gateway: { name: `gw-${name}` },
     };
     if (JSON.stringify(ws.spec.setup) !== JSON.stringify(setup)) throw new Error(JSON.stringify(ws.spec.setup));
     const servers = [{ name: 'docs', endpoint: 'https://mcp.example.com/mcp' }, { name: 'fs', command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', '/workspace'] }, { name: 'cluster-docs', endpoint: 'http://docs-mcp.default.svc.cluster.local:8080/mcp' }];
@@ -1141,6 +1154,8 @@ const fire = async (el, type, ev) => { for (const fn of el.on[type] || []) await
     const gw = docOf(docs, 'Gateway');
     if (JSON.stringify(gw.spec.egress) !== JSON.stringify([{ https: { hostnames: ['github.com', 'gitlab.example.com', 'mcp.example.com'] } }, { http: { hostnames: ['docs-mcp.default.svc.cluster.local'], ports: { numbers: [8080] } } }])) throw new Error(JSON.stringify(gw.spec.egress));
     if (docOf(docs, 'Task').spec.workspace.name !== `ws-${name}`) throw new Error('the Task binds it');
+    const mcpOnly = docOf(axDocs(api.liveNewYAML(Object.assign({}, d, { git: [], files: [], skills: [], skillsPath: '', setup: [] }), 'text', {})), 'Workspace');
+    if (Object.keys(mcpOnly.spec).join() !== 'mcp') throw new Error(JSON.stringify(mcpOnly.spec));
     api.render();
     need(main(p), ['github.com</span><span class="nt-chip-why">for the workspace</span>', 'docs-mcp.default.svc.cluster.local:8080', 'placeholder="shared-lib"']);
     /* Common setup commands are pills: one adds the command, pressing it again takes it out. */
@@ -1355,6 +1370,7 @@ const fire = async (el, type, ev) => { for (const fn of el.on[type] || []) await
     if (!L.draft || !/executable file not found/.test(L.draft.error) || L.draft.busy) throw new Error(JSON.stringify(L.draft && [L.draft.error, L.draft.busy]));
     need(main(p), ['role="alert"', 'executable file not found', 'Anything.']);
     /* A workspace with a setup network: AX on this computer doesn't support one yet, and Studio says what to do. */
+    B.prewarm = false;
     Object.assign(L.draft, { ws: 'new', git: [{ repo: 'https://github.com/acme/api.git', ref: '', dir: '', depth: '' }], setupGateway: 'review-bot-gw', net: 'allow' });
     await api.liveNewRun();
     await settle();
@@ -1371,9 +1387,16 @@ const fire = async (el, type, ev) => { for (const fn of el.on[type] || []) await
     L.draft.raw = false;
     /* An AX that sets workspaces up before their tasks takes it. */
     B.prewarm = true;
+    B.failWsSetup = true;
     await api.liveNewRun();
     await settle();
-    B.prewarm = false;
+    B.failWsSetup = false;
+    const wsName = 'ws-' + api.liveDraftName(L.draft);
+    if (!/git clone failed/.test(L.draft.error) || B.workspaces.some((x) => x.metadata.name === wsName) || B.gatewayList.some((x) => x.metadata.name === gwName)) {
+      throw new Error('Failed pre-warm workspace and Gateway cleaned up so retry is not stuck');
+    }
+    await api.liveNewRun();
+    await settle();
     if (L.draft !== null) throw new Error('created: ' + (L.draft && L.draft.error));
   });
 

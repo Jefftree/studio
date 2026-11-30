@@ -36,15 +36,13 @@
      Load a task file opens a file from this computer in the YAML editor; Download saves the YAML. */
 
 /* The agents Start from offers. The task page also reads them, to name a task's agent by its image and its key by
-   its host. Antigravity is the official v0.0.0 image with its runtime-install contract: the agent is installed when the task
-   starts, from storage.googleapis.com, which the Gateway passes through. */
+   its host. Antigravity uses the agy-cli image from agentexecutor/images (v0.0.0-rc.4, multi-arch index): agy is built
+   into the image, so its Gateway only needs the Gemini API, with the key added outside the sandbox. */
 const LIVE_AGENTS = {
   antigravity: {
     id: 'antigravity', name: 'Antigravity', desc: "Google's coding agent, on Gemini", keyFrom: 'Gemini', model: '',
-    image: 'ghcr.io/agentexecutor/antigravity@sha256:864c5979bb9240da9e445a9d9a16885a177e486aff2f1931783ea68f3441c42d',
+    image: 'ghcr.io/agentexecutor/agy-cli@sha256:0d459fee234a47ab9cc56996b65711097e4ac1b18641ec252fdd960aacb74ef6',
     secret: 'gemini-api-creds', keyName: 'GEMINI_API_KEY', host: 'generativelanguage.googleapis.com', header: 'x-goog-api-key',
-    tlsPassthrough: ['storage.googleapis.com'],
-    extraEnv: [['AGY_RUNTIME_INSTALL', 'true']],
   },
   claude: {
     id: 'claude', name: 'Claude Code', desc: "Anthropic's coding agent", keyFrom: 'Anthropic', model: 'claude-opus-5-5',
@@ -507,6 +505,14 @@ function liveNewYAML(d, goalField, uris) {
     docs.push(`${head('Gateway', gateway)}\nspec:\n  egress:\n${liveIndent(egress.join('\n'), 4)}`);
   }
 
+  const image = liveT(d.image), cpu = liveT(d.cpu), memory = liveT(d.memory);
+  let profile = '';
+  if (image || cpu || memory) {
+    profile = '\n  profile:';
+    if (image) profile += `\n    image: ${liveYQ(image)}`;
+    if (cpu || memory) profile += `\n    resources:\n      limits:${cpu ? `\n        cpu: ${liveYQ(cpu)}` : ''}${memory ? `\n        memory: ${liveYQ(memory)}` : ''}`;
+  }
+
   /* Workspace: a new one, one on this computer, or none (an empty /workspace). The fields are in AX's order. */
   let workspace = d.ws === 'existing' ? d.existing : '';
   if (d.ws === 'new') {
@@ -526,8 +532,11 @@ function liveNewYAML(d, goalField, uris) {
       if (liveT(d.skillsPath)) s += `\n      path: ${liveYQ(liveT(d.skillsPath))}`;
     }
     if (setup.length) s += `\n    commands:\n${setup.map((c) => `      - ${liveYQ(c)}`).join('\n')}`;
-    if (d.setupGateway) s += `\n    gateway:\n      name: ${liveYQ(d.setupGateway)}`;
+    const hasSetupSteps = Boolean(s);
+    const setupGw = d.setupGateway || (hasSetupSteps && gateway ? gateway : '');
+    if (setupGw) s += `\n    gateway:\n      name: ${liveYQ(setupGw)}`;
     let y = `${head('Workspace', workspace)}\nspec:`;
+    if (hasSetupSteps && profile) y += profile;
     if (s) y += `\n  setup:${s}`;
     if (mcp.length) {
       y += `\n  mcp:\n    servers:\n${mcp.map((m) => `      - name: ${liveYQ(m.name)}${m.local
@@ -539,13 +548,7 @@ function liveNewYAML(d, goalField, uris) {
   }
 
   /* The Task, with its fields in AX's order. */
-  const image = liveT(d.image), cpu = liveT(d.cpu), memory = liveT(d.memory);
-  let t = `${head('Task', name)}\nspec:`;
-  if (image || cpu || memory) {
-    t += '\n  profile:';
-    if (image) t += `\n    image: ${liveYQ(image)}`;
-    if (cpu || memory) t += `\n    resources:\n      limits:${cpu ? `\n        cpu: ${liveYQ(cpu)}` : ''}${memory ? `\n        memory: ${liveYQ(memory)}` : ''}`;
-  }
+  let t = `${head('Task', name)}\nspec:${profile}`;
   const cmd = liveT(d.command) ? liveSplitArgs(liveT(d.command)).args : [];
   if (cmd.length) t += `\n  commands: ${liveYList(cmd)}`;
   const env = liveRowsUsed(d.env, LIVE_ROW_KEYS.env).map(({ r }) => [liveT(r.name), String(r.value || '')]);
@@ -596,7 +599,8 @@ function liveNewApplyError(r) {
   const all = `${r.stderr || ''}\n${r.stdout || ''}`;
   if (/spec\.setup\.gateway is not supported yet/.test(all)) return "AX on this computer doesn't support a setup network yet. Set Setup network to None: setup then uses the task's own network.";
   if (/spec\.profile is not supported yet/.test(all)) return "AX on this computer doesn't support a profile on a workspace yet. Put the image and resources on the Task.";
-  return liveLastLine(r.stderr || r.stdout) || 'ax apply failed.';
+  const out = String(r.stdout || '').replace(/^(gateway|workspace|task)\.ax\.io\/\S+ (created|configured|unchanged)\r?$/gm, '');
+  return liveLastLine(r.stderr || out) || (r.status < 0 ? 'Timed out while setting up the workspace.' : 'ax apply failed.');
 }
 async function liveNewRun() {
   const d = LIVE.draft;
@@ -617,6 +621,7 @@ async function liveNewRun() {
       (LIVE.credStatus = LIVE.credStatus || {})[`${c.secret}/${c.key}`] = { state: 'stored', at: Date.now() };
     }
     step('Creating the task…');
+    const ownWs = !d.raw && d.ws === 'new' && !liveNewWsDoc(liveOwnName('ws', d)) ? liveOwnName('ws', d) : '';
     const made = [];
     const apply = async (field) => {
       const res = await studioApi.ax(scope.concat(['apply', '-f', '-']), d.raw ? d.yaml : liveNewYAML(d, field, uris));
@@ -626,6 +631,9 @@ async function liveNewRun() {
     let r = await apply('text');
     if (r.status !== 0 && !d.raw && /unknown field "text"/.test(`${r.stderr}${r.stdout}`)) r = await apply('spec');
     if (r.status !== 0) {
+      if (ownWs && !/already exists/.test(`${r.stderr || ''}\n${r.stdout || ''}`) && !made.some(([k, n]) => k === 'workspace' && n === ownWs)) {
+        made.push(['workspace', ownWs]);
+      }
       /* ax apply stops at the first file AX refuses. What it made before that goes again, so trying again starts clean. */
       for (const [kind, name] of made.reverse()) {
         try { await studioPost(`/api/${kind}s/delete`, { context: ctx, atespace: LIVE.atespace, name }); } catch (e) { /* Home lists it as unused */ }
@@ -761,7 +769,7 @@ function liveNewSetupGwHTML(d) {
   const R = liveNewLists();
   return `${selectHTML({ key: 'live-new-setup-gw', label: 'Setup network', value: d.setupGateway, options: liveNewGwOptions("None: the task's network"), btnClass: 'btn' })}
     ${R.loading && !R.at ? `<span class="prow-hint">${icon('loader', 'xs')} Reading the Gateways on this computer…</span>` : ''}
-    <span class="prow-hint${d.setupGateway ? ' nt-warn' : ''}">A Gateway only setup uses, for private repos or package registries. AX on this computer doesn't support one yet: it sets the workspace up inside the task's sandbox, on the task's network.</span>`;
+    <span class="prow-hint">A Gateway only setup uses, for private repos or package registries. Empty uses the task's own Gateway when it has one.</span>`;
 }
 function liveRecentPillsHTML(d) {
   const recent = liveRecentRepos();
