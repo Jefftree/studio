@@ -96,7 +96,11 @@ func (s *Server) handleAXExec(w http.ResponseWriter, r *http.Request) {
 	}
 
 	timeout := 90 * time.Second
-	if subcommand == "promote" {
+	switch subcommand {
+	case "apply":
+		// ax apply blocks while ax-server pre-warms any new Workspace (5m RPC timeout).
+		timeout = 6 * time.Minute
+	case "promote":
 		// ax promote waits for the workspace to be set up on the target and
 		// for the task to resume there.
 		timeout = 11 * time.Minute
