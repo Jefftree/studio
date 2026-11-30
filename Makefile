@@ -40,6 +40,8 @@ dist:
 		tar -C "$$stage" -czf "dist/ax-studio_$${os}_$${arch}.tar.gz" ax-studio; \
 		rm -rf "$$stage"; \
 	done
+	cp install.sh dist/install.sh
+	chmod 0755 dist/install.sh
 	cd dist && sha256sum ax-studio_*.tar.gz > checksums.txt
 
 test:

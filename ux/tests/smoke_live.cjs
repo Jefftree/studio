@@ -1689,7 +1689,7 @@ const fire = async (el, type, ev) => { for (const fn of el.on[type] || []) await
     await settle();
     await go(p, '#/');
     if (L.phase !== 'offline') throw new Error('phase: ' + L.phase);
-    need(main(p), ["AX Studio isn't answering", 'ax studio', 'data-action="live-recheck"', 'Your clusters and tasks keep running']);
+    need(main(p), ["AX Studio isn't answering", 'ax-studio', 'data-action="live-recheck"', 'Your clusters and tasks keep running']);
     B.offline = false;
     api.ACTIONS['live-recheck']();
     await settle();

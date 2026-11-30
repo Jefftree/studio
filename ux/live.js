@@ -903,7 +903,7 @@ function liveViewOffline() {
       <p class="lede">This page talks to the Studio server on this computer, and it has stopped answering. Your clusters and tasks keep running.</p></div>
     <div class="card card-pad">
       <div class="live-title">Start it again</div>
-      <div style="margin-top:8px">${cliHint('ax studio')}</div>
+      <div style="margin-top:8px">${cliHint('ax-studio')}</div>
       <div class="btn-row" style="margin-top:16px"><button class="btn primary" data-action="live-recheck">${icon('refresh', 'sm')}Check again</button></div>
       <p class="xsmall muted" style="margin-top:12px;overflow-wrap:anywhere">What happened: ${esc(LIVE.offlineError)}</p>
     </div>`;

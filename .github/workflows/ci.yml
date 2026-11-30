@@ -52,3 +52,5 @@ jobs:
           make dist VERSION="${GITHUB_SHA::8}"
           ls -lh dist/
           cat dist/checksums.txt
+          AX_INSTALL_DIR="$RUNNER_TEMP/bin" AX_STUDIO_BASE_URL="file://$PWD/dist" sh dist/install.sh
+          test "$("$RUNNER_TEMP/bin/ax-studio" --version)" = "ax-studio ${GITHUB_SHA::8}"

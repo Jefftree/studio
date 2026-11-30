@@ -49,7 +49,7 @@ async function studioFetch(path, init) {
   try {
     return await fetch(path, Object.assign({ credentials: 'same-origin' }, init));
   } catch (e) {
-    throw new StudioError("AX Studio isn't answering. Check that ax studio is still running in your terminal.", 0);
+    throw new StudioError("AX Studio isn't answering. Check that ax-studio is still running in your terminal.", 0);
   }
 }
 async function studioFail(res) {

@@ -22,14 +22,15 @@ AX Studio is the local web app for [AX](https://github.com/google/ax), a task or
 
 You need `ax`, AX's command-line tool, at the version Studio is built against or later. Studio uses it to set up AX, start tasks and open shells.
 
-**1. Install Studio and `ax`** (needs Go 1.27 or later):
+**1. Install `ax` and Studio:**
 
 ```bash
-go install github.com/agentexecutor/studio/cmd/ax-studio@latest
-go install github.com/google/ax/cmd/ax@main
+curl -fsSL https://raw.githubusercontent.com/google/ax/main/install.sh | AX_VERSION=v0.4.0-rc.1 sh
+curl -fsSL https://raw.githubusercontent.com/agentexecutor/studio/main/install.sh | AX_STUDIO_VERSION=v0.4.0-rc.1 sh
+export PATH="$HOME/.ax/bin:$PATH"
 ```
 
-Both land in `$(go env GOPATH)/bin` (usually `~/go/bin`), which needs to be on your `PATH`. `ax` comes from `main` because the latest AX release, v0.3.1, is older than Studio needs: it doesn't have `ax local status -o json`.
+Both binaries land in `~/.ax/bin` after SHA-256 verification (`AX_VERSION` and `AX_STUDIO_VERSION` select the matching pre-releases until `v0.4.0` is tagged). With Go 1.27 or later, you can also install from source with `go install github.com/google/ax/cmd/ax@main` and `go install github.com/agentexecutor/studio/cmd/ax-studio@latest`.
 
 **2. Start Studio:**
 
@@ -40,13 +41,6 @@ ax-studio   # opens http://127.0.0.1:8080
 **3. Set up AX on this computer.** Studio opens on setup until AX runs here. Click **Set up AX on this computer**: Studio runs `ax local start`, which creates a Kind cluster with Agent Substrate and AX in Docker or Podman. AX doesn't publish release images yet, so Studio deploys images built from the same AX commit as its [`go.mod`](go.mod). To use others, set `AX_SERVER_IMAGE`, or enter them under **AX images**.
 
 **4. Start a task.** Click **New task**, pick Antigravity, Claude Code or Blank, describe the goal, and press **Create task**.
-
-> [!TIP]
-> When an AX release includes AX Studio, AX's installer sets up both tools, and `ax studio` starts Studio:
-> ```bash
-> curl -fsSL https://github.com/google/ax/releases/latest/download/install.sh | sh
-> ax studio
-> ```
 
 Stopping Studio (`Ctrl-C`) only stops the web app. AX on this computer and its tasks keep running.
 
@@ -140,8 +134,6 @@ Requests that change something also need the `X-AX-CSRF-Token` header from the b
 | `--ux-dir` | | Serve the web UI from this folder instead of the built-in copy, for working on `ux/` |
 | `--version` | | Print the version and exit |
 
-`ax studio` passes your `ax` and its namespace to Studio for you (`--ax-bin`, `-n`), along with any flags you add.
-
 ### Environment variables
 
 | Variable | What it does |
@@ -199,7 +191,7 @@ If the pull times out, containers can't reach the registry. On Linux, check that
 <details>
 <summary><strong>Port 8080 is in use</strong></summary>
 
-Start Studio on another port: `ax-studio --port 8081` (or `ax studio --port 8081`).
+Start Studio on another port: `ax-studio --port 8081`.
 </details>
 
 <details>
@@ -216,7 +208,7 @@ ssh -N -L 8080:127.0.0.1:8080 <host-running-studio>
 
 1. **Stop Studio:** press `Ctrl-C` where it runs.
 2. **Remove AX from this computer:** click **Remove** on **Local cluster**, or run `ax local delete`.
-3. **Remove the binaries and caches:** everything `install.sh` and `ax` put on your computer is in `~/.ax`. That includes `ax`, `ax-studio`, tunnel state, short-lived `ax ssh` certificates, and any `kind` or `kubectl` that `ax` downloaded.
+3. **Remove the binaries and caches:** everything the installers and `ax` put on your computer is in `~/.ax`. That includes `ax`, `ax-studio`, tunnel state, short-lived `ax ssh` certificates, and any `kind` or `kubectl` that `ax` downloaded.
    ```bash
    rm -rf ~/.ax
    ```
@@ -231,6 +223,7 @@ ssh -N -L 8080:127.0.0.1:8080 <host-running-studio>
 | [`internal/kube`](internal/kube) | Finding and running `ax`, `kubectl` and `kind` |
 | [`ux`](ux) | The web UI: plain HTML, CSS and JavaScript with no build step. See [`ux/README.md`](ux/README.md) |
 | [`docs/screenshots`](docs/screenshots) | The screenshots in this README |
+| [`install.sh`](install.sh) | Standalone shell installer for Linux and macOS |
 
 ```bash
 git clone https://github.com/agentexecutor/studio && cd studio
@@ -242,7 +235,7 @@ make verify                            # make test, then gofmt and go vet (what 
 
 ### Release
 
-A release is the `ax-studio` binary for Linux and macOS (amd64 and arm64). Tag a commit on `main` or a `release-*` branch and push the tag. [The Release workflow](.github/workflows/release.yml) tests, builds and publishes `ax-studio_<os>_<arch>.tar.gz` for each platform, with `checksums.txt`, to a GitHub release for the tag:
+A release is the `ax-studio` binary for Linux and macOS (amd64 and arm64). Tag a commit on `main` or a `release-*` branch and push the tag. [The Release workflow](.github/workflows/release.yml) tests, builds and publishes `ax-studio_<os>_<arch>.tar.gz` for each platform, `checksums.txt`, and `install.sh` to a GitHub release for the tag:
 
 ```bash
 git tag v0.1.0 <commit>
@@ -253,7 +246,7 @@ git push origin v0.1.0
 - `ax-studio --version` prints the tag.
 - A tag with a `-`, such as `v0.1.0-rc.1`, becomes a prerelease.
 - To try a build without publishing, run the workflow by hand from the Actions tab. The archives stay as workflow artifacts.
-- AX's [`install.sh`](https://github.com/google/ax/blob/main/install.sh) installs the Studio release it names, not the latest one. After a release, set `PINNED_STUDIO_VERSION` there to the new tag, and `pinned_studio_sha256` to the four digests in `checksums.txt`.
+- Once a stable `vX.Y.Z` release is published, `https://github.com/agentexecutor/studio/releases/latest/download/install.sh` installs it without setting `AX_STUDIO_VERSION`.
 
 ## License
 

@@ -13,8 +13,8 @@
 # limitations under the License.
 
 # Pushing a vX.Y.Z[-PRERELEASE] tag builds ax-studio for Linux and macOS
-# (amd64 and arm64) and publishes the archives, with checksums.txt, to a GitHub
-# release for the tag. The binary reports the tag as its version. A tag with a
+# (amd64 and arm64) and publishes the archives, checksums.txt, and install.sh
+# to a GitHub release for the tag. The binary reports the tag as its version. A tag with a
 # "-" (v0.1.0-rc.1) is published as a prerelease. The tag must point at a
 # commit on main or a release-* branch; the workflow refuses any other commit.
 #
@@ -100,10 +100,10 @@ jobs:
           ls -lh dist/
           cat dist/checksums.txt
 
-          # The archive for this runner holds a binary that reports the version.
+          # The archive and installer for this runner report the expected version.
           (cd dist && sha256sum --check checksums.txt)
-          tar -xzf dist/ax-studio_linux_amd64.tar.gz -C "$RUNNER_TEMP"
-          got="$("$RUNNER_TEMP/ax-studio" --version)"
+          AX_INSTALL_DIR="$RUNNER_TEMP/bin" AX_STUDIO_BASE_URL="file://$PWD/dist" sh dist/install.sh
+          got="$("$RUNNER_TEMP/bin/ax-studio" --version)"
           if [ "$got" != "ax-studio $version" ]; then
             echo "error: the binary reports '$got', not 'ax-studio $version'" >&2
             exit 1
@@ -116,6 +116,7 @@ jobs:
           path: |
             dist/ax-studio_*.tar.gz
             dist/checksums.txt
+            dist/install.sh
           if-no-files-found: error
 
       # A release is never changed once it exists: this fails if the tag
@@ -127,7 +128,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          files=(dist/ax-studio_*.tar.gz dist/checksums.txt)
+          files=(dist/ax-studio_*.tar.gz dist/checksums.txt dist/install.sh)
           flags=(--title "AX Studio $TAG" --generate-notes --verify-tag)
           case "$TAG" in
             *-*) flags+=(--prerelease) ;;
