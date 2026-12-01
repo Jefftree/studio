@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agentexecutor/studio/internal/kube"
 	"github.com/google/ax/pkg/apis/v1alpha1"
@@ -311,5 +312,47 @@ func TestValidateAXArgs(t *testing.T) {
 		if _, err := validateAXArgs(bad); err == nil {
 			t.Errorf("validateAXArgs(%q) succeeded, want an error", bad)
 		}
+	}
+}
+
+type deadlineRunner struct {
+	rem chan time.Duration
+}
+
+func (r deadlineRunner) LookPath(file string) (string, error) { return "/usr/bin/" + file, nil }
+
+func (r deadlineRunner) Run(ctx context.Context, _ kube.Spec) (kube.Result, error) {
+	dl, _ := ctx.Deadline()
+	r.rem <- time.Until(dl)
+	return kube.Result{}, nil
+}
+
+func TestAXExecApplyTimeoutCoversWorkspacePrewarm(t *testing.T) {
+	runner := deadlineRunner{rem: make(chan time.Duration, 2)}
+	srv, err := NewServer(Options{Addr: "127.0.0.1:0", AXBinary: "ax", Runner: runner})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := srv.Handler()
+	cookie, csrf := bootstrapTestSession(t, h)
+
+	exec := func(body string) time.Duration {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/api/ax/exec", strings.NewReader(body))
+		req.AddCookie(cookie)
+		req.Header.Set(csrfHeaderName, csrf)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("ax/exec returned %d: %s", rec.Code, rec.Body.String())
+		}
+		return <-runner.rem
+	}
+
+	if d := exec(`{"program":"ax","args":["version"]}`); d > 2*time.Minute {
+		t.Errorf("version timeout = %v, want <= 90s", d)
+	}
+	if d := exec(`{"program":"ax","args":["--context","ax-local","-a","default","apply","-f","-"],"stdin":"apiVersion: ax.io/v1alpha1\nkind: Task\n"}`); d < 5*time.Minute {
+		t.Errorf("apply timeout = %v, want >= 5m for workspace pre-warming", d)
 	}
 }
