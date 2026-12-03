@@ -20,16 +20,16 @@ AX Studio is the local web app for [AX](https://github.com/google/ax), a task or
 
 ## Quick start
 
-You need `ax`, AX's command-line tool, at the version Studio is built against or later. Studio uses it to set up AX, start tasks and open shells.
+You need `ax`, AX's command-line tool, matching the AX version in [`go.mod`](go.mod) (`v0.4.0-rc.2`). Studio uses it to set up AX, start tasks and open shells.
 
 **1. Install Studio and `ax`** (needs Go 1.27 or later):
 
 ```bash
 go install github.com/agentexecutor/studio/cmd/ax-studio@latest
-go install github.com/google/ax/cmd/ax@main
+go install github.com/google/ax/cmd/ax@v0.4.0-rc.2
 ```
 
-Both land in `$(go env GOPATH)/bin` (usually `~/go/bin`), which needs to be on your `PATH`. `ax` comes from `main` because the latest AX release, v0.3.1, is older than Studio needs: it doesn't have `ax local status -o json`.
+Both land in `$(go env GOPATH)/bin` (usually `~/go/bin`), which needs to be on your `PATH`. Pin `ax` to `v0.4.0-rc.2` so it matches Studio's [`go.mod`](go.mod) and deployed `ax-server` image: prebuilt archives are also on [AX Studio Releases](https://github.com/agentexecutor/studio/releases) and [AX Releases](https://github.com/google/ax/releases/tag/v0.4.0-rc.2).
 
 **2. Start Studio:**
 
@@ -37,16 +37,9 @@ Both land in `$(go env GOPATH)/bin` (usually `~/go/bin`), which needs to be on y
 ax-studio   # opens http://127.0.0.1:8080
 ```
 
-**3. Set up AX on this computer.** Studio opens on setup until AX runs here. Click **Set up AX on this computer**: Studio runs `ax local start`, which creates a Kind cluster with Agent Substrate and AX in Docker or Podman. AX doesn't publish release images yet, so Studio deploys images built from the same AX commit as its [`go.mod`](go.mod). To use others, set `AX_SERVER_IMAGE`, or enter them under **AX images**.
+**3. Set up AX on this computer.** Studio opens on setup until AX runs here. Click **Set up AX on this computer**: Studio runs `ax local start`, which creates a Kind cluster with Agent Substrate and AX in Docker or Podman, deploying the `v0.4.0-rc.2` images matching its [`go.mod`](go.mod). To use others, set `AX_SERVER_IMAGE`, or enter them under **AX images**.
 
 **4. Start a task.** Click **New task**, pick Antigravity, Claude Code or Blank, describe the goal, and press **Create task**.
-
-> [!TIP]
-> When an AX release includes AX Studio, AX's installer sets up both tools, and `ax studio` starts Studio:
-> ```bash
-> curl -fsSL https://github.com/google/ax/releases/latest/download/install.sh | sh
-> ax studio
-> ```
 
 Stopping Studio (`Ctrl-C`) only stops the web app. AX on this computer and its tasks keep running.
 
@@ -140,8 +133,6 @@ Requests that change something also need the `X-AX-CSRF-Token` header from the b
 | `--ux-dir` | | Serve the web UI from this folder instead of the built-in copy, for working on `ux/` |
 | `--version` | | Print the version and exit |
 
-`ax studio` passes your `ax` and its namespace to Studio for you (`--ax-bin`, `-n`), along with any flags you add.
-
 ### Environment variables
 
 | Variable | What it does |
@@ -158,7 +149,7 @@ Requests that change something also need the `X-AX-CSRF-Token` header from the b
 
 | To | You need |
 |:---|:---|
-| Run Studio | Linux or macOS (amd64 or arm64), a modern browser, and `ax` at the version in [`go.mod`](go.mod) or later |
+| Run Studio | Linux or macOS (amd64 or arm64), a modern browser, and `ax` matching the version in [`go.mod`](go.mod) |
 | Run tasks on this computer | Docker, or Podman in rootful mode, on Linux with kernel 6.8 or later; OrbStack, Docker Desktop or Colima on macOS. At least 8 GiB of free disk (15 GiB recommended) |
 | Install with `go install` | Go 1.27 or later |
 | Build from source | Go 1.27 or later. Node.js to run the UI smoke tests (`make test`) |
@@ -174,7 +165,7 @@ Requests that change something also need the `X-AX-CSRF-Token` header from the b
 <details>
 <summary><strong>"AX on ax-local and AX Studio are different versions"</strong></summary>
 
-Studio and the ax-server on this computer were built from different versions of AX's API and can't read each other's data (`invalid wire-format data`). Update the older one: **Update** on **Local cluster** redeploys ax-server with Studio's images. Both `ax` and ax-server should be at the version in [`go.mod`](go.mod) or later.
+Studio and the ax-server on this computer were built from different versions of AX's API and can't read each other's data (`invalid wire-format data`). Update the older one: **Update** on **Local cluster** redeploys ax-server with Studio's images. Both `ax` and ax-server should match the version in [`go.mod`](go.mod).
 </details>
 
 <details>
@@ -199,7 +190,7 @@ If the pull times out, containers can't reach the registry. On Linux, check that
 <details>
 <summary><strong>Port 8080 is in use</strong></summary>
 
-Start Studio on another port: `ax-studio --port 8081` (or `ax studio --port 8081`).
+Start Studio on another port: `ax-studio --port 8081`.
 </details>
 
 <details>
@@ -216,7 +207,7 @@ ssh -N -L 8080:127.0.0.1:8080 <host-running-studio>
 
 1. **Stop Studio:** press `Ctrl-C` where it runs.
 2. **Remove AX from this computer:** click **Remove** on **Local cluster**, or run `ax local delete`.
-3. **Remove the binaries and caches:** everything `install.sh` and `ax` put on your computer is in `~/.ax`. That includes `ax`, `ax-studio`, tunnel state, short-lived `ax ssh` certificates, and any `kind` or `kubectl` that `ax` downloaded.
+3. **Remove the binaries and caches:** everything `install.sh` and `ax` put on your computer is in `~/.ax`. That includes `ax`, tunnel state, short-lived `ax ssh` certificates, and any `kind` or `kubectl` that `ax` downloaded.
    ```bash
    rm -rf ~/.ax
    ```
@@ -253,7 +244,6 @@ git push origin v0.1.0
 - `ax-studio --version` prints the tag.
 - A tag with a `-`, such as `v0.1.0-rc.1`, becomes a prerelease.
 - To try a build without publishing, run the workflow by hand from the Actions tab. The archives stay as workflow artifacts.
-- AX's [`install.sh`](https://github.com/google/ax/blob/main/install.sh) installs the Studio release it names, not the latest one. After a release, set `PINNED_STUDIO_VERSION` there to the new tag, and `pinned_studio_sha256` to the four digests in `checksums.txt`.
 
 ## License
 
