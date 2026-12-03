@@ -1,0 +1,159 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+name: E2E
+
+on:
+  push:
+    branches: [ "main" ]
+    paths-ignore: &skip-paths
+      - '**.md'
+      - 'docs/**'
+      - 'LICENSE'
+  pull_request:
+    branches: [ "main" ]
+    paths-ignore: *skip-paths
+  schedule:
+    - cron: '0 7 * * *' # every day at 07:00 UTC
+  workflow_dispatch:
+    inputs:
+      ax_ref:
+        description: 'google/ax ref to test in the compatibility job (default: main)'
+        required: false
+        default: 'main'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Tests Studio against the AX release pinned in go.mod (and Studio's pinned
+  # container images) on every PR, push to main, nightly schedule, and manual run.
+  studio-e2e:
+    name: Studio E2E (AX from go.mod)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+
+      - name: Set up Go
+        uses: actions/setup-go@f111f3307d8850f501ac008e886eec1fd1932a34 # v5.3.0
+        with:
+          go-version-file: go.mod
+
+      - name: Run Studio end-to-end smoke test
+        run: make test-e2e KEEP_CLUSTER=true
+
+      - name: Collect diagnostics on failure
+        if: failure()
+        env:
+          KUBECONFIG: .tmp/e2e/kubeconfig
+        run: |
+          if [[ -f .tmp/e2e/studio.log ]]; then
+            echo "=== studio.log (tail) ==="
+            tail -n 200 .tmp/e2e/studio.log || true
+          fi
+          [[ -f "${KUBECONFIG}" ]] || exit 0
+          kubectl get pods -A -o wide || true
+          kubectl -n ax-system logs deployment/ax-server --tail=200 || true
+          kubectl -n ate-system logs deployment/ate-api-server --all-containers --tail=200 || true
+          kubectl -n ate-workers logs deployment/ax-workers --tail=200 || true
+
+  # Nightly and manual compatibility check against google/ax main (or inputs.ax_ref),
+  # surfacing wire, CLI, and image drift before the next AX release without blocking PRs.
+  studio-e2e-ax-main:
+    name: Studio Compat (AX ${{ inputs.ax_ref || 'main' }})
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Studio
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Checkout google/ax
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: google/ax
+          ref: ${{ inputs.ax_ref || 'main' }}
+          path: .tmp/ax
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+
+      - name: Set up Go
+        uses: actions/setup-go@f111f3307d8850f501ac008e886eec1fd1932a34 # v5.3.0
+        with:
+          go-version-file: .tmp/ax/go.mod
+
+      - name: Build google/ax CLI and images into local registry
+        run: |
+          set -euo pipefail
+          endpoint="$(sed -n 's/.*--localhost-registry-replacement=\([^[:space:]"]*\).*/\1/p' \
+            .tmp/ax/internal/install/substrate/manifests/05-ate-system.yaml | head -n1)"
+          registry_name="${endpoint%%:*}"
+          registry_port="${endpoint##*:}"
+          docker run -d -p "127.0.0.1:5001:${registry_port}" \
+            --name "${registry_name}" \
+            registry:3@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c
+          for _ in $(seq 1 30); do
+            curl -fsS -o /dev/null http://localhost:5001/v2/ 2>/dev/null && break
+            sleep 1
+          done
+          (
+            cd .tmp/ax
+            mkdir -p bin
+            CGO_ENABLED=0 go build -o bin/ax ./cmd/ax
+            make images AX_IMAGE_REPO="localhost:5001" IMAGE_ARCH=amd64 CONTAINER_CLI=docker
+          )
+
+      - name: Run Studio end-to-end smoke test against google/ax
+        run: |
+          set -euo pipefail
+          AX_BIN="$PWD/.tmp/ax/bin/ax" \
+          AX_SERVER_IMAGE="localhost:5001/ax-server@$(cat .tmp/ax/bin/ax-server.digest)" \
+          AX_RUNNER_VOLUME_IMAGE="localhost:5001/ax-runner-volume@$(cat .tmp/ax/bin/ax-runner-volume.digest)" \
+          AX_TASK_IMAGE="localhost:5001/ax-runner@$(cat .tmp/ax/bin/ax-runner.digest)" \
+          make test-e2e KEEP_CLUSTER=true
+
+      - name: Collect diagnostics on failure
+        if: failure()
+        env:
+          KUBECONFIG: .tmp/e2e/kubeconfig
+        run: |
+          if [[ -f .tmp/e2e/studio.log ]]; then
+            echo "=== studio.log (tail) ==="
+            tail -n 200 .tmp/e2e/studio.log || true
+          fi
+          [[ -f "${KUBECONFIG}" ]] || exit 0
+          kubectl get pods -A -o wide || true
+          kubectl -n ax-system logs deployment/ax-server --tail=200 || true
+          kubectl -n ate-system logs deployment/ate-api-server --all-containers --tail=200 || true
+          kubectl -n ate-workers logs deployment/ax-workers --tail=200 || true
