@@ -3,7 +3,7 @@
 The interface for AX Studio: set up AX on your computer, start tasks in their own sandboxes, and see what they do:
 their state, what AX recorded, their logs, and a shell inside.
 
-It's a static web app (plain HTML, CSS and JavaScript, no build step), served by the Studio server (`ax studio`). It
+It's a static web app (plain HTML, CSS and JavaScript, no build step), served by the Studio server (`ax-studio`). It
 shows real data from AX on this computer, and pages that have no real source yet stay hidden. Opened without the
 server (as plain files), the page only says how to start Studio.
 

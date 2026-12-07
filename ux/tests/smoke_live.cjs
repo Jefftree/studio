@@ -629,22 +629,22 @@ const fire = async (el, type, ev) => { for (const fn of el.on[type] || []) await
   const { api } = p;
   const L = api.LIVE;
   await check("AX's states read in the UI's words, and an unknown state says so", () => {
-    /* AX v0.4.0-rc.2's states: the task's actor on Agent Substrate, and Queued before it has one. */
-    const want = { RUNNING: 'Running', QUEUED: 'Starting', RESUMING: 'Resuming', REVERTING: 'Reverting', SUSPENDING: 'Suspending', SUSPENDED: 'Suspended', CRASHED: 'Crashed', DELETING: 'Deleting' };
+    /* AX v0.4.0's states: the task's actor on Agent Substrate. */
+    const want = { RUNNING: 'Running', RESUMING: 'Resuming', REVERTING: 'Reverting', SUSPENDING: 'Suspending', SUSPENDED: 'Suspended', CRASHED: 'Crashed', DELETING: 'Deleting' };
     for (const [k, label] of Object.entries(want)) {
       const name = api.liveStateName('TASK_STATE_' + k);
       if (api.liveState(name).label !== label) throw new Error(`TASK_STATE_${k} should read ${label}, got ${name} (${api.liveState(name).label})`);
     }
     if (api.liveStateName('TASK_STATE_RUNNING') !== 'Running' || api.liveStateName('TASK_STATE_SUSPENDED') !== 'Suspended' || api.liveStateName('') !== 'Unknown') throw new Error('state names');
     /* rc.1's names are gone: an unknown state says so. */
-    for (const old of ['Working', 'Idle', 'RequiresAction', 'Completed', 'Failed', 'Cancelled', 'Terminating', 'Hibernating']) if (api.liveState(old).label !== 'Unknown') throw new Error(`${old} should be unknown`);
+    for (const old of ['Working', 'Idle', 'Queued', 'RequiresAction', 'Completed', 'Failed', 'Cancelled', 'Terminating', 'Hibernating']) if (api.liveState(old).label !== 'Unknown') throw new Error(`${old} should be unknown`);
     if (!api.liveSuspendResumeHTML('t', api.liveStateName('TASK_STATE_RUNNING'), '', '').includes('data-action="live-suspend"')) throw new Error('a running task can be suspended');
   });
   await check('a task reads the same whether AX calls the goal field text or spec', () => {
     const a = api.liveTask(taskDoc('a', 'RUNNING', { goal: 'New name', spec: { sessionId: 's1', debug: true } }));
-    const b = api.liveTask(taskDoc('b', 'QUEUED', { goal: 'Old name', goalField: 'spec' }));
+    const b = api.liveTask(taskDoc('b', 'RESUMING', { goal: 'Old name', goalField: 'spec' }));
     if (a.goal !== 'New name' || a.state !== 'Running' || a.session !== 's1' || !a.debug) throw new Error(JSON.stringify(a));
-    if (b.goal !== 'Old name' || b.state !== 'Queued' || b.debug) throw new Error(JSON.stringify(b));
+    if (b.goal !== 'Old name' || b.state !== 'Resuming' || b.debug) throw new Error(JSON.stringify(b));
     if (api.liveTask({}).name !== '' || api.liveTask(null).state !== 'Unknown') throw new Error('an empty task');
   });
   await check('ages read in plain words', () => {
@@ -686,7 +686,7 @@ const fire = async (el, type, ev) => { for (const fn of el.on[type] || []) await
     never(row('readme-polish'), ['live-suspend', '/terminal"']);
     /* ax ssh needs the task Running: a starting task, even with debug on, gets no shell link, but can still be suspended. */
     const ff = L.tasks.find((t) => t.name === 'fix-flaky-tests');
-    ff.state = 'Queued';
+    ff.state = 'Resuming';
     const idle = api.liveViewTasks('tasks').html;
     ff.state = 'Running';
     const at = idle.indexOf('id="live-trow-fix-flaky-tests"');
@@ -962,7 +962,7 @@ const fire = async (el, type, ev) => { for (const fn of el.on[type] || []) await
   });
   await check("a task whose workspace failed its setup says so in Activity and on its header", async () => {
     B.workspaces.push({ kind: 'Workspace', metadata: { name: 'ws-broken', atespace: 'default' }, status: { phase: 'Failed', lastSetupError: 'setup step 2 exited 1: pip install: no matching distribution' } });
-    B.tasks['ax-local'].push(taskDoc('needs-setup', 'QUEUED', { goal: 'Run the setup.', spec: { sessionId: 's-ns', workspace: { name: 'ws-broken' } } }));
+    B.tasks['ax-local'].push(taskDoc('needs-setup', 'RESUMING', { goal: 'Run the setup.', spec: { sessionId: 's-ns', workspace: { name: 'ws-broken' } } }));
     await api.liveRefresh(true);
     L.res.at = 1;
     await go(p, '#/task/needs-setup');
@@ -1719,7 +1719,7 @@ const fire = async (el, type, ev) => { for (const fn of el.on[type] || []) await
     await settle();
     await go(p, '#/');
     if (L.phase !== 'offline') throw new Error('phase: ' + L.phase);
-    need(main(p), ["AX Studio isn't answering", 'ax studio', 'data-action="live-recheck"', 'Your clusters and tasks keep running']);
+    need(main(p), ["AX Studio isn't answering", 'ax-studio', 'data-action="live-recheck"', 'Your clusters and tasks keep running']);
     B.offline = false;
     api.ACTIONS['live-recheck']();
     await settle();
