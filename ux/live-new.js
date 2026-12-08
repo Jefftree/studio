@@ -36,12 +36,12 @@
      Load a task file opens a file from this computer in the YAML editor; Download saves the YAML. */
 
 /* The agents Start from offers. The task page also reads them, to name a task's agent by its image and its key by
-   its host. Antigravity uses the agy-cli image from agentexecutor/images (v0.0.0-rc.5, multi-arch index): agy is built
+   its host. Antigravity uses the agy-cli image from agentexecutor/images (v0.1.0, multi-arch index): agy is built
    into the image, so its Gateway only needs the Gemini API, with the key added outside the sandbox. */
 const LIVE_AGENTS = {
   antigravity: {
     id: 'antigravity', name: 'Antigravity', desc: "Google's coding agent, on Gemini", keyFrom: 'Gemini', model: '',
-    image: 'ghcr.io/agentexecutor/agy-cli@sha256:d7b489d9ba103d74316b4138ac7ce6637b3b2208e7e43f86d9a41075a8a00948',
+    image: 'ghcr.io/agentexecutor/agy-cli@sha256:17abf19c99b012a2e991338b574115f5d7624909117bac6636f72144adfe0928',
     secret: 'gemini-api-creds', keyName: 'GEMINI_API_KEY', host: 'generativelanguage.googleapis.com', header: 'x-goog-api-key',
   },
   claude: {
