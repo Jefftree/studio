@@ -71,13 +71,11 @@ const LIVE_POLL_MS = 4000;
 const LIVE_RETRY_MS = 20000; // after AX couldn't be reached, wait this long before asking again on its own
 const LIVE_ENV_MS = 15000;
 
-/* AX's task states (v0.4.0-rc.2: the state of the task's actor on Agent Substrate, and Queued before it has one) in
-   the UI's words. `chip` is the status style the rest of the app uses; `rank` sorts the list: what needs you first,
-   then what's moving, then the rest. */
+/* AX's task states (the state of the task's actor on Agent Substrate) in the UI's words. `chip` is the status style
+   the rest of the app uses; `rank` sorts the list: what needs you first, then what's moving, then the rest. */
 const LIVE_STATES = {
   Crashed: { label: 'Crashed', chip: 'failed', icon: 'xCircle', rank: 0 },
   Running: { label: 'Running', chip: 'running', icon: 'loader', rank: 1, active: true },
-  Queued: { label: 'Starting', chip: 'starting', icon: 'loader', rank: 1, active: true },
   Resuming: { label: 'Resuming', chip: 'starting', icon: 'loader', rank: 1, active: true },
   Reverting: { label: 'Reverting', chip: 'starting', icon: 'loader', rank: 1, active: true },
   Suspending: { label: 'Suspending', chip: 'stopping', icon: 'loader', rank: 1, active: true },
@@ -85,15 +83,15 @@ const LIVE_STATES = {
   Suspended: { label: 'Suspended', chip: 'paused', icon: 'pause', rank: 2 },
 };
 /* The states a task's sandbox is starting in: a shell opens once it runs. */
-const LIVE_STARTING = ['Queued', 'Resuming', 'Reverting'];
+const LIVE_STARTING = ['Resuming', 'Reverting'];
 function liveState(s) { return LIVE_STATES[s] || { label: 'Unknown', chip: 'paused', icon: 'clock', rank: 2 }; }
 /** "TASK_STATE_RUNNING" (the API) -> "Running" (what `ax get tasks` prints). */
 function liveStateName(v) {
   return String(v || '').replace(/^TASK_STATE_/, '').toLowerCase().split('_').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join('') || 'Unknown';
 }
-/* AX's task runner image: a plain shell with AX's runner (v0.4.0-rc.2, multi-arch index). AX has no default task image
+/* AX's task runner image: a plain shell with AX's runner (v0.4.0, multi-arch index). AX has no default task image
    any more, so a task that just needs a shell (Blank, the sample task) names this one. */
-const LIVE_SHELL_IMAGE = 'ghcr.io/google/ax/ax-runner@sha256:0937ebe5ad2d8db6bb25e88ded44d2d65de1b1bd8f0a9a97c6bb3787407d9947';
+const LIVE_SHELL_IMAGE = 'ghcr.io/google/ax/ax-runner@sha256:a01acd89df60235eae7675ab9fa7883c6f2e19488745d4c74aa3e6974aadab25';
 
 /** A Task from the API, with what the pages read most. The goal field is `text` in newer AX and `spec` in older. */
 function liveTask(doc) {
@@ -904,7 +902,7 @@ function liveViewOffline() {
       <p class="lede">This page talks to the Studio server on this computer, and it has stopped answering. Your clusters and tasks keep running.</p></div>
     <div class="card card-pad">
       <div class="live-title">Start it again</div>
-      <div style="margin-top:8px">${cliHint('ax studio')}</div>
+      <div style="margin-top:8px">${cliHint('ax-studio')}</div>
       <div class="btn-row" style="margin-top:16px"><button class="btn primary" data-action="live-recheck">${icon('refresh', 'sm')}Check again</button></div>
       <p class="xsmall muted" style="margin-top:12px;overflow-wrap:anywhere">What happened: ${esc(LIVE.offlineError)}</p>
     </div>`;
@@ -1300,7 +1298,7 @@ function liveTaskSideHTML(name, t, stateName, spec, status, busy) {
   const limits = liveLimitsText(spec);
   const where = `<div class="card card-pad" id="live-where-card"><h2 class="panel-title">Where it runs</h2>
       <div class="where"><div><b>On this computer</b><span>In its own sandbox on ${esc(LIVE.context || 'ax-local')}</span></div></div>
-      <dl class="kv xsmall" style="margin-top:12px">${spec.profile && spec.profile.image ? `<dt>Image</dt><dd><span class="img-short"><span class="mono" title="${esc(spec.profile.image)}">${esc(typeof liveImageShort === 'function' ? liveImageShort(spec.profile.image) : spec.profile.image)}</span><button class="btn ghost sm icon" data-action="copy" data-text="${esc(spec.profile.image)}" aria-label="Copy the image address">${icon('copy', 'sm')}</button></span></dd>` : ''}${limits ? `<dt>Limits</dt><dd>${esc(limits)}</dd>` : ''}${status.attempt ? `<dt>Attempt</dt><dd>${esc(status.attempt)}</dd>` : ''}</dl>
+      <dl class="kv xsmall" style="margin-top:12px">${spec.profile && spec.profile.image ? `<dt>Image</dt><dd><span class="img-short"><span class="mono" title="${esc(spec.profile.image)}">${esc(typeof liveImageShort === 'function' ? liveImageShort(spec.profile.image) : spec.profile.image)}</span><button class="btn ghost sm icon" data-action="copy" data-text="${esc(spec.profile.image)}" aria-label="Copy the image address">${icon('copy', 'sm')}</button></span></dd>` : ''}${limits ? `<dt>Limits</dt><dd>${esc(limits)}</dd>` : ''}</dl>
     </div>`;
   const gw = spec.gateway && spec.gateway.name;
   const reach = `<div class="card card-pad" id="live-ns-guard-card">${liveReachHTML(gw)}</div>`;

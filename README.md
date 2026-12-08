@@ -26,10 +26,10 @@ You need `ax`, AX's command-line tool, at the version Studio is built against or
 
 ```bash
 go install github.com/agentexecutor/studio/cmd/ax-studio@latest
-go install github.com/google/ax/cmd/ax@main
+go install github.com/google/ax/cmd/ax@v0.4.0
 ```
 
-Both land in `$(go env GOPATH)/bin` (usually `~/go/bin`), which needs to be on your `PATH`. `ax` comes from `main` because the latest AX release, v0.3.1, is older than Studio needs: it doesn't have `ax local status -o json`.
+Both land in `$(go env GOPATH)/bin` (usually `~/go/bin`), which needs to be on your `PATH`. You can also install `ax` from its [v0.4.0 release](https://github.com/google/ax/releases/tag/v0.4.0) with `curl -fsSL https://github.com/google/ax/releases/download/v0.4.0/install.sh | sh`.
 
 **2. Start Studio:**
 
@@ -37,16 +37,9 @@ Both land in `$(go env GOPATH)/bin` (usually `~/go/bin`), which needs to be on y
 ax-studio   # opens http://127.0.0.1:8080
 ```
 
-**3. Set up AX on this computer.** Studio opens on setup until AX runs here. Click **Set up AX on this computer**: Studio runs `ax local start`, which creates a Kind cluster with Agent Substrate and AX in Docker or Podman. AX doesn't publish release images yet, so Studio deploys images built from the same AX commit as its [`go.mod`](go.mod). To use others, set `AX_SERVER_IMAGE`, or enter them under **AX images**.
+**3. Set up AX on this computer.** Studio opens on setup until AX runs here. Click **Set up AX on this computer**: Studio runs `ax local start`, which creates a Kind cluster with Agent Substrate and AX in Docker or Podman. Studio deploys official AX release images matching its [`go.mod`](go.mod) (`v0.4.0`). To use others, set `AX_SERVER_IMAGE`, or enter them under **AX images**.
 
 **4. Start a task.** Click **New task**, pick Antigravity, Claude Code or Blank, describe the goal, and press **Create task**.
-
-> [!TIP]
-> When an AX release includes AX Studio, AX's installer sets up both tools, and `ax studio` starts Studio:
-> ```bash
-> curl -fsSL https://github.com/google/ax/releases/latest/download/install.sh | sh
-> ax studio
-> ```
 
 Stopping Studio (`Ctrl-C`) only stops the web app. AX on this computer and its tasks keep running.
 
@@ -140,8 +133,6 @@ Requests that change something also need the `X-AX-CSRF-Token` header from the b
 | `--ux-dir` | | Serve the web UI from this folder instead of the built-in copy, for working on `ux/` |
 | `--version` | | Print the version and exit |
 
-`ax studio` passes your `ax` and its namespace to Studio for you (`--ax-bin`, `-n`), along with any flags you add.
-
 ### Environment variables
 
 | Variable | What it does |
@@ -199,7 +190,7 @@ If the pull times out, containers can't reach the registry. On Linux, check that
 <details>
 <summary><strong>Port 8080 is in use</strong></summary>
 
-Start Studio on another port: `ax-studio --port 8081` (or `ax studio --port 8081`).
+Start Studio on another port: `ax-studio --port 8081`.
 </details>
 
 <details>
@@ -253,7 +244,6 @@ git push origin v0.1.0
 - `ax-studio --version` prints the tag.
 - A tag with a `-`, such as `v0.1.0-rc.1`, becomes a prerelease.
 - To try a build without publishing, run the workflow by hand from the Actions tab. The archives stay as workflow artifacts.
-- AX's [`install.sh`](https://github.com/google/ax/blob/main/install.sh) installs the Studio release it names, not the latest one. After a release, set `PINNED_STUDIO_VERSION` there to the new tag, and `pinned_studio_sha256` to the four digests in `checksums.txt`.
 
 ## License
 

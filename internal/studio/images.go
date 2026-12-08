@@ -21,18 +21,18 @@ import (
 
 // The images `ax local start` deploys when you don't choose others.
 //
-// `ax local start` still leaves its own release defaults empty, so Studio
-// pins official AX images built from the same AX release as its go.mod
-// (v0.4.0-rc.2) for one-click local setup. Each is multi-arch (amd64 and arm64)
-// and pinned by digest.
+// Studio pins official AX images built from the same AX release as its go.mod
+// (v0.4.0) for one-click local setup, including when `ax` was built from source
+// without release defaults. Each is multi-arch (amd64 and arm64) and pinned by
+// digest.
 const (
 	// DefaultServerImage is the ax-server image (--server-image).
-	DefaultServerImage = "ghcr.io/google/ax/ax-server@sha256:0f2e31a9c6e143df613dd7cb03460b8ea48169305268022f92a96503894aefbd"
+	DefaultServerImage = "ghcr.io/google/ax/ax-server@sha256:9f40596dac13bcaea1266d468070093a40ebddaff5086771fca9732ede6f7e31"
 	// DefaultRunnerVolumeImage is the runner volume (--runner-volume-image):
 	// AX's task runner, mounted into every task at /usr/local/bin/ax-runner.
 	// Agent images such as agentexecutor/images' agy-cli don't ship a runner
 	// of their own, so without it their tasks can't start.
-	DefaultRunnerVolumeImage = "ghcr.io/google/ax/ax-runner-volume@sha256:a85dc4ac3e4b060d9157e3f80c01463544e79a0e92106bacad1e4f3f3cf5e4d5"
+	DefaultRunnerVolumeImage = "ghcr.io/google/ax/ax-runner-volume@sha256:b9c3410f6a99bbf436b49af0912c84b00671c91f97a31d7356efc635343ed3ff"
 )
 
 // SetupImages are the images setup uses unless you choose others, and where
