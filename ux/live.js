@@ -815,22 +815,63 @@ function liveTermPaint(name) {
   box.innerHTML = liveTermInnerHTML(name, t, stateName);
   liveTermMount(name);
 }
-/** A refresh in the background while a shell is on screen: the page around the shell is drawn again, the shell isn't.
-    True when that was all it took. */
-function liveTermPatchPage(v) {
-  const screen = $('#live-term-screen');
-  const name = screen && screen.dataset ? screen.dataset.task : '';
-  const sh = name ? liveTermActive(name) : null;
-  if (!liveTermXterm() || !sh || !sh.host || !screen.contains(sh.host)) return false;
-  const next = document.createElement('div');
-  next.innerHTML = v.html;
-  const nextScreen = next.querySelector('#live-term-screen');
-  if (!nextScreen || nextScreen.dataset.task !== name || nextScreen.classList.contains('empty')) return false;
-  ['#task-head', '#live-task-side', '.tabs-bar', '#live-term-bar', '#live-term-err', '#live-term-tabs', '#live-term-note'].forEach((sel) => {
-    const now = $(sel), want = next.querySelector(sel);
-    if (now && want && now.innerHTML !== want.innerHTML) now.innerHTML = want.innerHTML;
-  });
-  return true;
+/** Updates a DOM subtree in place from a freshly rendered node, so scroll position, text selection, focus, mounted
+    xterm shells, and Axel's animation survive background refreshes across every view. */
+function livePatchChildren(cur, next) {
+  const nextChildren = Array.from(next.childNodes);
+  while (cur.childNodes.length > nextChildren.length) cur.removeChild(cur.lastChild);
+  for (let i = 0; i < nextChildren.length; i++) {
+    if (i >= cur.childNodes.length) cur.appendChild(nextChildren[i]);
+    else livePatchDOM(cur.childNodes[i], nextChildren[i]);
+  }
+}
+function livePatchDOM(cur, next) {
+  if (cur.nodeType !== next.nodeType || cur.nodeName !== next.nodeName || (cur.nodeType === 1 && cur.id !== next.id)) {
+    cur.replaceWith(next);
+    return;
+  }
+  if (cur.nodeType === 3 || cur.nodeType === 8) {
+    if (cur.nodeValue !== next.nodeValue) cur.nodeValue = next.nodeValue;
+    return;
+  }
+  if (cur.nodeType !== 1) return;
+  /* Keep imperative/animated subtrees intact: mounted xterm shells and Axel's SVG animation. */
+  if (cur.id === 'live-term-screen' && cur.dataset && next.dataset && cur.dataset.task === next.dataset.task &&
+      !cur.classList.contains('empty') && !next.classList.contains('empty')) return;
+  if (cur.nodeName.toLowerCase() === 'svg' && cur.classList && cur.classList.contains('axo') &&
+      next.classList && next.classList.contains('axo')) {
+    const mood = next.dataset ? next.dataset.axo : null;
+    if (mood && cur.dataset && cur.dataset.axo !== mood && typeof updateAxoInPlace === 'function') updateAxoInPlace(cur, mood);
+    return;
+  }
+  const tag = cur.nodeName.toUpperCase();
+  const isForm = tag === 'INPUT' || tag === 'TEXTAREA';
+  const focusedForm = isForm && cur === document.activeElement;
+  const curAttrs = cur.attributes ? Array.from(cur.attributes) : [];
+  const nextAttrs = next.attributes ? Array.from(next.attributes) : [];
+  for (const a of curAttrs) {
+    if (tag === 'DETAILS' && a.name === 'open') continue;
+    if (focusedForm && (a.name === 'value' || a.name === 'checked')) continue;
+    if (!next.hasAttribute(a.name)) cur.removeAttribute(a.name);
+  }
+  for (const a of nextAttrs) {
+    if (focusedForm && (a.name === 'value' || a.name === 'checked')) continue;
+    if (cur.getAttribute(a.name) !== a.value) cur.setAttribute(a.name, a.value);
+  }
+  if (isForm && !focusedForm) {
+    if ((cur.type === 'checkbox' || cur.type === 'radio') && cur.checked !== next.checked) cur.checked = next.checked;
+    if (cur.value !== next.value) cur.value = next.value;
+  }
+  const tail = cur.id === 'live-logs-out' || cur.id === 'live-op-log';
+  if (!tail) {
+    livePatchChildren(cur, next);
+    return;
+  }
+  const top = cur.scrollTop || 0;
+  const stuck = top + (cur.clientHeight || 0) >= (cur.scrollHeight || 0) - 24;
+  livePatchChildren(cur, next);
+  const want = stuck ? cur.scrollHeight : top;
+  if (cur.scrollTop !== want) cur.scrollTop = want;
 }
 
 function liveAxoMood(stateName) {
@@ -1468,17 +1509,32 @@ function liveRender(opts) {
   else if (r.parts[0] === 'settings') { v = liveViewSettings(r.parts[1]); top = 'settings'; }
   else { v = liveViewNotYet(r.parts[0]); top = ''; }
   if (!$('.app.live', root)) root.innerHTML = liveShellHTML();
-  /* A shell on screen isn't redrawn by a refresh in the background: the page around it is. */
-  if (opts.background && !moved && r.parts[0] === 'task' && r.parts[2] === 'terminal' && liveTermPatchPage(v)) {
-    renderCrumbs(v.crumbs || []);
-    state.docTitle = v.title + ' · AX Studio';
-    liveChrome(top);
-    return;
-  }
   const fk = focusKeyOf(document.activeElement);
   /* Typing in a shell carries on after the page is drawn again around it. */
   const act = document.activeElement;
   LIVE.termRefocus = !moved && !!(act && act.closest && act.closest('#live-term-screen'));
+  /* A refresh in the background patches the current page in place so scroll, text selection, focus, shells and Axel
+     stay put. Falls back to a full draw when the host has no DOM tree (e.g. smoke tests). */
+  if (opts.background && !moved) {
+    const host = $('#main');
+    const wrap = document.createElement('div');
+    wrap.innerHTML = `<div class="content ${v.wide ? 'wide' : ''}">${v.html}</div>`;
+    if (host && host.firstElementChild && wrap.firstElementChild) {
+      const hadLogs = !!$('#live-logs-out');
+      livePatchDOM(host.firstElementChild, wrap.firstElementChild);
+      if (!hadLogs) { const pre2 = $('#live-logs-out'); if (pre2) pre2.scrollTop = pre2.scrollHeight; }
+      renderCrumbs(v.crumbs || []);
+      state.docTitle = v.title + ' · AX Studio';
+      liveChrome(top);
+      const tName = r.parts[0] === 'task' && r.parts[2] === 'terminal' ? decodeURIComponent(r.parts[1] || '') : '';
+      const sh = tName ? liveTermActive(tName) : null;
+      const screen = tName ? $('#live-term-screen') : null;
+      if (typeof v.after === 'function' && !(liveTermXterm() && sh && sh.host && screen && screen.contains(sh.host))) v.after();
+      if (!document.activeElement || document.activeElement === document.body) restoreFocus(fk);
+      LIVE.termRefocus = false;
+      return;
+    }
+  }
   /* Switching tabs on one task or between Tasks tabs swaps smoothly without scrolling back to top. */
   const prev = (LIVE.lastPath || '').split('/').filter(Boolean);
   const tabSwitch = moved && LIVE.lastPath !== null && ((r.parts[0] === 'task' && prev[0] === 'task' && prev[1] === r.parts[1]) || (r.parts[0] === 'tasks' && prev[0] === 'tasks'));

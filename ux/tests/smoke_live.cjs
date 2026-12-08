@@ -587,7 +587,7 @@ function makeContext(B, env) {
   liveCmd, liveViewHome, liveViewTasks, liveSampleTask, liveViewTask, liveViewPlaces, liveViewSetup, liveViewNotYet, liveViewNew, liveNewYAML, liveNewIssues, liveNewRun, liveDraftName,
   liveNewDraft, liveNewApplyPreset, liveNewPresetChanges, liveYAMLHTML, liveYAMLTaskName, liveNewStatusHTML, LIVE_AGENTS,
   liveTermOpen, liveTermInput, liveTermFlush, liveTermActive, liveTermInnerHTML, livePaletteItems,
-  liveViewSettings, liveShortcutRows, liveOpenDiagnostics, liveLayersHTML, liveOutputInnerHTML, liveLoadLogs, liveLogsError, liveLogLine, liveLogsTick, liveSplitArgs, liveNewLoadFile, liveLinkHere, liveSuspendResumeHTML, LIVE_SHELL_IMAGE,
+  liveViewSettings, liveShortcutRows, liveOpenDiagnostics, liveLayersHTML, liveOutputInnerHTML, liveLoadLogs, liveLoadResources, livePatchDOM, livePatchChildren, liveLogsError, liveLogLine, liveLogsTick, liveSplitArgs, liveNewLoadFile, liveLinkHere, liveSuspendResumeHTML, LIVE_SHELL_IMAGE,
   studioPost };`, ctx);
   return { ctx, api: ctx.__api, els: namedEls, store };
 }
@@ -1965,6 +1965,183 @@ const fire = async (el, type, ev) => { for (const fn of el.on[type] || []) await
     never(labels, ['Connect to', 'Send a follow-up', 'Run on another cluster', 'Pause ']);
     const s = items.find((x) => x.label === 'Suspend fix-flaky-tests');
     if (s.cli !== 'ax --context ax-local suspend task fix-flaky-tests') throw new Error(s.cli);
+  });
+  await check('livePatchDOM preserves scroll, selection, xterm shells, and focused inputs across background refreshes', async () => {
+    const M = makeBackend();
+    const m = makeContext(M);
+    await settle();
+
+    /* Lightweight real-tree DOM node helper to exercise livePatchDOM directly. */
+    const mkText = (s) => {
+      let val = String(s);
+      const n = { nodeType: 3, nodeName: '#text', parentNode: null, writes: 0 };
+      Object.defineProperty(n, 'nodeValue', {
+        get() { return val; },
+        set(v) {
+          n.writes++;
+          val = String(v);
+        },
+      });
+      n.replaceWith = (other) => {
+        const p = n.parentNode;
+        if (!p) return;
+        const idx = p.childNodes.indexOf(n);
+        if (idx >= 0) { p.childNodes[idx] = other; other.parentNode = p; n.parentNode = null; }
+      };
+      return n;
+    };
+    const mkEl = (tag, attrs = {}, children = []) => {
+      const map = new Map(Object.entries(attrs).map(([k, v]) => [k, String(v)]));
+      let sTop = 0, sLeft = 0;
+      const el = {
+        nodeType: 1, nodeName: tag.toUpperCase(), parentNode: null, childNodes: [],
+        scrollReads: 0, clientHeight: 200, scrollHeight: 800,
+        get scrollTop() { el.scrollReads++; return sTop; },
+        set scrollTop(v) { sTop = v; },
+        get scrollLeft() { el.scrollReads++; return sLeft; },
+        set scrollLeft(v) { sLeft = v; },
+        type: attrs.type || '', value: attrs.value || '', checked: !!attrs.checked,
+        get id() { return map.get('id') || ''; },
+        get attributes() { return Array.from(map, ([name, value]) => ({ name, value })); },
+        get dataset() {
+          const d = {};
+          for (const [k, v] of map) if (k.startsWith('data-')) d[k.slice(5)] = v;
+          return d;
+        },
+        classList: { contains(c) { return (map.get('class') || '').split(/\s+/).includes(c); } },
+        hasAttribute(k) { return map.has(k); },
+        getAttribute(k) { return map.has(k) ? map.get(k) : null; },
+        setAttribute(k, v) { map.set(k, String(v)); },
+        removeAttribute(k) { map.delete(k); },
+        get lastChild() { return el.childNodes[el.childNodes.length - 1] || null; },
+        appendChild(c) {
+          if (c.parentNode) c.parentNode.removeChild(c);
+          c.parentNode = el; el.childNodes.push(c); return c;
+        },
+        removeChild(c) {
+          const i = el.childNodes.indexOf(c);
+          if (i >= 0) { el.childNodes.splice(i, 1); c.parentNode = null; }
+          return c;
+        },
+        replaceWith(other) {
+          const p = el.parentNode;
+          if (!p) return;
+          const i = p.childNodes.indexOf(el);
+          if (i >= 0) {
+            if (other.parentNode) other.parentNode.removeChild(other);
+            p.childNodes[i] = other; other.parentNode = p; el.parentNode = null;
+          }
+        },
+      };
+      children.forEach((c) => el.appendChild(typeof c === 'string' ? mkText(c) : c));
+      return el;
+    };
+
+    /* 1. Unchanged YAML <pre>: text node identity, 0 writes, and scroll position stay untouched. */
+    const yamlText = 'apiVersion: ax.io/v1alpha1\nkind: Task\nstatus:\n  state: TASK_STATE_RUNNING\n';
+    const curPre = mkEl('pre', { class: 'manifest' }, [yamlText]);
+    curPre.scrollTop = 240; curPre.scrollLeft = 18;
+    const origTextNode = curPre.childNodes[0];
+    const curBtn = mkEl('button', { 'data-action': 'copy', 'data-text': yamlText }, ['Copy']);
+    const curRoot = mkEl('div', { class: 'content wide' }, [curBtn, curPre]);
+    const sameRoot = mkEl('div', { class: 'content wide' }, [
+      mkEl('button', { 'data-action': 'copy', 'data-text': yamlText }, ['Copy']),
+      mkEl('pre', { class: 'manifest' }, [yamlText]),
+    ]);
+    m.api.livePatchDOM(curRoot, sameRoot);
+    if (curRoot.childNodes[1] !== curPre || curPre.childNodes[0] !== origTextNode) throw new Error('unchanged YAML replaced node');
+    if (origTextNode.writes !== 0) throw new Error('unchanged YAML wrote nodeValue: ' + origTextNode.writes);
+    if (curPre.scrollReads !== 0) throw new Error('non-tail element read scrollTop/scrollLeft: ' + curPre.scrollReads);
+    if (curPre.scrollTop !== 240 || curPre.scrollLeft !== 18) throw new Error(`unchanged YAML scroll lost: ${curPre.scrollTop},${curPre.scrollLeft}`);
+
+    /* 2. Changed YAML <pre>: updates text node in place and updates copy button data-text without forcing layout reads. */
+    const nextYaml = yamlText.replace('TASK_STATE_RUNNING', 'TASK_STATE_SUSPENDED');
+    const changedRoot = mkEl('div', { class: 'content wide' }, [
+      mkEl('button', { 'data-action': 'copy', 'data-text': nextYaml }, ['Copy']),
+      mkEl('pre', { class: 'manifest' }, [nextYaml]),
+    ]);
+    curPre.scrollReads = 0;
+    m.api.livePatchDOM(curRoot, changedRoot);
+    if (curPre.childNodes[0] !== origTextNode || origTextNode.writes !== 1) throw new Error('changed YAML did not update text node in place');
+    if (origTextNode.nodeValue !== nextYaml) throw new Error('YAML text not updated');
+    if (curBtn.getAttribute('data-text') !== nextYaml) throw new Error('copy button data-text not updated');
+    if (curPre.scrollReads !== 0) throw new Error('changed non-tail element read scrollTop/scrollLeft: ' + curPre.scrollReads);
+    if (curPre.scrollTop !== 240 || curPre.scrollLeft !== 18) throw new Error(`changed YAML scroll lost: ${curPre.scrollTop},${curPre.scrollLeft}`);
+
+    /* 3. Logs <pre id="live-logs-out">: appending lines preserves existing line nodes, keeps scrollTop when scrolled up, follows tail at bottom. */
+    const line1 = mkEl('div', { class: 'll' }, ['line 1']);
+    const line2 = mkEl('div', { class: 'll' }, ['line 2']);
+    const curLogs = mkEl('pre', { id: 'live-logs-out' }, [line1, line2]);
+    curLogs.clientHeight = 200; curLogs.scrollHeight = 800; curLogs.scrollTop = 120; // scrolled up
+    const nextLogs1 = mkEl('pre', { id: 'live-logs-out' }, [
+      mkEl('div', { class: 'll' }, ['line 1']),
+      mkEl('div', { class: 'll' }, ['line 2']),
+      mkEl('div', { class: 'll' }, ['line 3']),
+    ]);
+    m.api.livePatchDOM(curLogs, nextLogs1);
+    if (curLogs.childNodes[0] !== line1 || curLogs.childNodes[1] !== line2) throw new Error('existing log line nodes replaced');
+    if (line1.childNodes[0].writes !== 0 || line2.childNodes[0].writes !== 0) throw new Error('existing log line text rewritten');
+    if (curLogs.childNodes.length !== 3 || curLogs.childNodes[2].childNodes[0].nodeValue !== 'line 3') throw new Error('new log line not appended');
+    if (curLogs.scrollTop !== 120) throw new Error('scrolled-up logs jumped: ' + curLogs.scrollTop);
+    /* Now at the bottom: appending another line follows the tail. */
+    curLogs.scrollTop = 600; // 600 + 200 >= 800 - 24 -> stuck
+    const origAppend = curLogs.appendChild.bind(curLogs);
+    curLogs.appendChild = (c) => { curLogs.scrollHeight = 920; return origAppend(c); };
+    const nextLogs2 = mkEl('pre', { id: 'live-logs-out' }, [
+      mkEl('div', { class: 'll' }, ['line 1']),
+      mkEl('div', { class: 'll' }, ['line 2']),
+      mkEl('div', { class: 'll' }, ['line 3']),
+      mkEl('div', { class: 'll' }, ['line 4']),
+    ]);
+    m.api.livePatchDOM(curLogs, nextLogs2);
+    if (curLogs.scrollTop !== 920) throw new Error('tail-following logs did not scroll to bottom: ' + curLogs.scrollTop);
+
+    /* 4. Mounted #live-term-screen subtree is skipped intact. */
+    const xtermHost = mkEl('div', { class: 'xterm' }, ['canvas']);
+    const curTerm = mkEl('div', { id: 'live-term-screen', class: 'term-screen', 'data-task': 'fix-flaky-tests' }, [xtermHost]);
+    const nextTerm = mkEl('div', { id: 'live-term-screen', class: 'term-screen', 'data-task': 'fix-flaky-tests' }, []);
+    m.api.livePatchDOM(curTerm, nextTerm);
+    if (curTerm.childNodes.length !== 1 || curTerm.childNodes[0] !== xtermHost) throw new Error('xterm subtree was clobbered');
+
+    /* 5. Focused <input> is not clobbered; unfocused <input> and checkbox sync. */
+    const focusedInput = mkEl('input', { value: 'typing…' });
+    const idleInput = mkEl('input', { value: 'old' });
+    const chk = mkEl('input', { type: 'checkbox' }); chk.checked = false;
+    const formCur = mkEl('div', {}, [focusedInput, idleInput, chk]);
+    const formNext = mkEl('div', {}, [
+      mkEl('input', { value: 'server' }),
+      mkEl('input', { value: 'new' }),
+      Object.assign(mkEl('input', { type: 'checkbox' }), { checked: true }),
+    ]);
+    m.ctx.document.activeElement = focusedInput;
+    m.api.livePatchDOM(formCur, formNext);
+    if (focusedInput.value !== 'typing…' || focusedInput.getAttribute('value') !== 'typing…') throw new Error('focused input clobbered: ' + focusedInput.value);
+    if (idleInput.value !== 'new') throw new Error('unfocused input not synced: ' + idleInput.value);
+    if (!chk.checked) throw new Error('checkbox not synced');
+    const focusedChk = mkEl('input', { type: 'checkbox', checked: '' }); focusedChk.checked = true;
+    m.ctx.document.activeElement = focusedChk;
+    m.api.livePatchDOM(focusedChk, mkEl('input', { type: 'checkbox' }));
+    if (!focusedChk.hasAttribute('checked') || !focusedChk.checked) throw new Error('focused checkbox clobbered');
+
+    /* 6. Open <details> disclosure stays open across background patch. */
+    const detCur = mkEl('details', { open: '' }, [mkEl('summary', {}, ['Conditions'])]);
+    const detNext = mkEl('details', {}, [mkEl('summary', {}, ['Conditions'])]);
+    m.api.livePatchDOM(detCur, detNext);
+    if (!detCur.hasAttribute('open')) throw new Error('open <details> collapsed on patch');
+  });
+  await check('liveLoadResources skips background render when workspaces, gateways, and models are unchanged', async () => {
+    const M = makeBackend();
+    const m = makeContext(M);
+    await settle();
+    await go(m, '#/tasks/resources');
+    /* Resources loaded on navigation; mark #main and re-run liveLoadResources with identical backend data. */
+    m.els['#main'].innerHTML = main(m) + '<!--kept-->';
+    await m.api.liveLoadResources();
+    if (!main(m).endsWith('<!--kept-->')) throw new Error('unchanged resources triggered a background render');
+    /* When a workspace changes, liveLoadResources does re-render. */
+    M.workspaces = M.workspaces.concat([{ kind: 'Workspace', metadata: { name: 'ws-brand-new', atespace: 'default' }, status: { phase: 'Ready' } }]);
+    await m.api.liveLoadResources();
+    need(main(m), ['ws-brand-new']);
   });
 
   console.log(fails ? `\n${fails} FAILED of ${n}` : `\nALL OK (${n} checks)`);

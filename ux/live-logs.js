@@ -107,13 +107,25 @@ function liveLogsPaint(name) {
   if (liveRouteTask() !== name) return;
   const box = $('#live-logs');
   if (box && box.dataset && box.dataset.task === name) {
-    const pre = $('#live-logs-out');
-    const stuck = !pre || pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 24;
-    const at = pre ? pre.scrollTop : 0;
     const row = LIVE.tasks.find((t) => t.name === name);
-    box.innerHTML = liveLogsInnerHTML(name, row ? row.state : '');
-    const pre2 = $('#live-logs-out');
-    if (pre2) pre2.scrollTop = stuck ? pre2.scrollHeight : at;
+    const html = liveLogsInnerHTML(name, row ? row.state : '');
+    const next = document.createElement('div');
+    next.innerHTML = html;
+    if (box.childNodes && box.childNodes.length && next.childNodes && next.childNodes.length) {
+      const hadPre = !!$('#live-logs-out');
+      livePatchChildren(box, next);
+      if (!hadPre) {
+        const pre2 = $('#live-logs-out');
+        if (pre2) pre2.scrollTop = pre2.scrollHeight;
+      }
+    } else {
+      const pre = $('#live-logs-out');
+      const stuck = !pre || pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 24;
+      const at = pre ? pre.scrollTop : 0;
+      box.innerHTML = html;
+      const pre2 = $('#live-logs-out');
+      if (pre2) pre2.scrollTop = stuck ? pre2.scrollHeight : at;
+    }
   }
   const dot = $('#dot-logs');
   if (dot) dot.hidden = !liveLogsError(name);

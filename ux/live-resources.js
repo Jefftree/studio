@@ -31,6 +31,7 @@ async function liveLoadResources() {
   const R = LIVE.res;
   if (R.loading || !LIVE.context || liveLocalDown()) return;
   const ctx = LIVE.context;
+  const before = JSON.stringify({ ctx: R.ctx, workspaces: R.workspaces, gateways: R.gateways, models: R.models, error: R.error });
   R.loading = true;
   try {
     const q = studioQuery({ context: ctx, atespace: LIVE.atespace });
@@ -45,6 +46,8 @@ async function liveLoadResources() {
     R.loading = false;
     R.at = Date.now();
   }
+  const after = JSON.stringify({ ctx: R.ctx, workspaces: R.workspaces, gateways: R.gateways, models: R.models, error: R.error });
+  if (after === before) return;
   const part = parseRoute().parts[0];
   if (part === '' || part === undefined || part === 'tasks' || part === 'task') render({ keepScroll: true, background: true });
 }
