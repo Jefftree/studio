@@ -257,14 +257,14 @@ const docOf = (docs, kind) => docs.find((x) => x.kind === kind);
 
 function makeBackend(opts) {
   const B = Object.assign({
-    calls: [], posts: [], ax: [], applied: [], secrets: [], storedKeys: ['gemini-api-creds/GEMINI_API_KEY', 'anthropic-api-creds/ANTHROPIC_API_KEY'], es: null, token: 1, offline: false, noAx: false, prewarm: true, goalField: 'text', installed: {}, running: null,
+    calls: [], posts: [], ax: [], applied: [], secrets: [], storedKeys: ['gemini-api-creds/GEMINI_API_KEY'], es: null, token: 1, offline: false, noAx: false, prewarm: true, goalField: 'text', installed: {}, running: null,
     env: envRunning(),
     tasks: {
       'ax-local': [
         taskDoc('readme-polish', 'SUSPENDED', { goal: 'Tighten the README.', spec: { workspace: { name: 'itsdangerous' }, sessionId: 's-readme' }, status: { conditions: [{ type: 'Ready', status: 'False', reason: 'Suspended', message: 'Actor is suspended' }] } }),
         taskDoc('fix-flaky-tests', 'RUNNING', {
           goal: 'Fix the flaky tests.\nExplain the cause.', labels: { team: 'platform' },
-          spec: { profile: { image: 'gcr.io/p/claude-code@sha256:abc', resources: { limits: { cpu: '2', memory: '4Gi' } } }, workspace: { name: 'itsdangerous' }, gateway: { name: 'review-bot-gw' }, debug: true, sessionId: 's-fix' },
+          spec: { profile: { image: 'gcr.io/p/review-agent@sha256:abc', resources: { limits: { cpu: '2', memory: '4Gi' } } }, workspace: { name: 'itsdangerous' }, gateway: { name: 'review-bot-gw' }, debug: true, sessionId: 's-fix' },
           status: { conditions: [{ type: 'Ready', status: 'True', reason: 'TaskRunning', message: 'Task is running and its workspace is ready' }] },
         }),
         /* An older AX calls the goal field "spec". */
@@ -290,7 +290,7 @@ function makeBackend(opts) {
       { kind: 'Workspace', metadata: { name: 'ws-old-task', atespace: 'default' }, status: { phase: 'Failed', lastSetupError: 'git clone https://github.com/acme/gone: repository not found' } },
     ],
     gatewayList: [
-      { kind: 'Gateway', metadata: { name: 'review-bot-gw', atespace: 'default' }, spec: { egress: [{ https: { hostnames: ['api.anthropic.com', 'github.com'] } }] } },
+      { kind: 'Gateway', metadata: { name: 'review-bot-gw', atespace: 'default' }, spec: { egress: [{ https: { hostnames: ['generativelanguage.googleapis.com', 'github.com'] } }] } },
       { kind: 'Gateway', metadata: { name: 'gw-changelog-draft', atespace: 'default' }, spec: { egress: [{ https: { hostnames: ['github.com'] } }] } },
       { kind: 'Gateway', metadata: { name: 'gw-print-the-date', atespace: 'default' }, spec: { egress: [] } },
     ],
@@ -424,7 +424,8 @@ function makeBackend(opts) {
       case '/api/gateways/get':
         if (name !== 'review-bot-gw') return answer(404, { error: `gateway default/${name} not found`, code: 'NotFound' });
         return answer(200, { gateway: { kind: 'Gateway', metadata: { name }, spec: { egress: [
-          { https: { hostnames: ['api.anthropic.com'], effects: { replaceHeaders: [{ header: 'x-api-key', credentialUri: 'ate-secret://k8s.io/default/ax-system/anthropic-api-creds/ANTHROPIC_API_KEY' }] } } },
+          { https: { hostnames: ['generativelanguage.googleapis.com'], effects: { replaceHeaders: [{ header: 'x-goog-api-key', credentialUri: 'ate-secret://k8s.io/default/ax-system/gemini-api-creds/GEMINI_API_KEY' }] } } },
+          { https: { hostnames: ['api.review.example.com'], effects: { replaceHeaders: [{ header: 'Authorization', prefix: 'Bearer ', credentialUri: 'ate-secret://k8s.io/default/ax-system/review-bot-creds/TOKEN' }] } } },
           { https: { hostnames: ['github.com', 'api.github.com', '*.githubusercontent.com', 'pypi.org', 'files.pythonhosted.org', 'registry.npmjs.org'] } }] } } });
       case '/api/tasks/suspend': case '/api/tasks/resume': case '/api/tasks/delete': {
         const t = find(ctx, name);
@@ -730,7 +731,7 @@ const fire = async (el, type, ev) => { for (const fn of el.on[type] || []) await
   await go(p, '#/task/fix-flaky-tests');
   await check('a task page shows what AX has: goal, state, image, workspace, network, limits, debug, session, labels and the task file', async () => {
     const h = main(p);
-    need(h, ['fix-flaky-tests', 'Fix the flaky tests.\nExplain the cause.', '</svg>Running</span>', 'started the task in its sandbox', 'Task is running and its workspace is ready', 'title="gcr.io/p/claude-code@sha256:abc"', 'itsdangerous',
+    need(h, ['fix-flaky-tests', 'Fix the flaky tests.\nExplain the cause.', '</svg>Running</span>', 'started the task in its sandbox', 'Task is running and its workspace is ready', 'title="gcr.io/p/review-agent@sha256:abc"', 'itsdangerous',
       'Gateway <span class="mono">review-bot-gw</span>', '2 CPU · 4Gi memory', 's-fix', 'team=platform', 'On: while it runs, Terminal can open a shell in its sandbox',
       'data-action="copy" data-text="fix-flaky-tests" aria-label="Copy the task name"',
       'data-action="live-suspend"', 'data-action="live-delete"', 'These are the steps AX records. What the task printed is in <a href="#/task/fix-flaky-tests/logs">Logs</a>.',
@@ -744,7 +745,10 @@ const fire = async (el, type, ev) => { for (const fn of el.on[type] || []) await
     if (!B.calls.includes('GET /api/tasks/get?context=ax-local&atespace=default&name=fix-flaky-tests')) throw new Error('the task is read from that cluster');
     /* What it can reach comes from the task's Gateway: the sites it allows, and the key it adds outside the sandbox. */
     if (!B.calls.includes('GET /api/gateways/get?context=ax-local&atespace=default&name=review-bot-gw')) throw new Error('the Gateway is read');
-    need(h, ['What it can reach · Balanced', 'api.anthropic.com', 'github.com', '+3 more allowed', 'Anthropic API key, added outside the sandbox', 'Every other site is blocked', 'A task keeps the rules it started with.']);
+    /* The map names the first four sites (a long name cut short) and counts the rest. */
+    need(h, ['What it can reach · Balanced', 'generativelanguage.…', 'github.com', '+4 more allowed', 'Every other site is blocked', 'A task keeps the rules it started with.']);
+    /* A key for an agent Studio knows is named by the agent's host; any other key by the header it sets. */
+    need(h, ['Gemini API key, added outside the sandbox', 'A key in <span class="mono">Authorization</span>, added outside the sandbox']);
     never(h, ['0 raw keys']);
     await go(p, '#/task/fix-flaky-tests/file');
     need(main(p), ['role="tabpanel" class="task-panel" id="panel-file"', 'apiVersion: ax.io/v1alpha1', 'data-action="copy"', 'ax --context ax-local get task fix-flaky-tests']);
@@ -993,7 +997,7 @@ const fire = async (el, type, ev) => { for (const fn of el.on[type] || []) await
   await go(p, '#/new');
   await check("New task is one page that follows AX's specs: Start from cards, Task, Workspace and Network, progressive disclosure, sticky commit bar, and the YAML beside them", () => {
     const h = main(p);
-    need(h, ['<h1 tabindex="-1">New task</h1>', 'id="nt-start-h">Start from</h2>', 'data-action="live-new-preset-card" data-preset="antigravity"', 'data-action="live-new-preset-card" data-preset="claude"', 'data-action="live-new-preset-card" data-preset="blank"',
+    need(h, ['<h1 tabindex="-1">New task</h1>', 'id="nt-start-h">Start from</h2>', 'data-action="live-new-preset-card" data-preset="antigravity"', 'data-action="live-new-preset-card" data-preset="blank"',
       'data-action="live-new-load"', 'Load a task file…', 'id="live-new-commit-bar"', 'id="live-new-run"', 'Create task',
       'id="nt-task-h">Task</h2>', 'id="nt-ws-h">Workspace</h2>', 'id="nt-net-h">Network</h2>', 'kind: Task', 'kind: Workspace', 'kind: Gateway',
       /* The Task's fields (Goal and Name upfront; the rest tucked under Advanced task options), each naming the field it writes. */
@@ -1006,9 +1010,10 @@ const fire = async (el, type, ev) => { for (const fn of el.on[type] || []) await
       'aria-checked="true" data-action="live-new-ws" data-ws="none"', 'aria-checked="true" data-action="live-new-net" data-net="allow"',
       /* The YAML panel: what Studio applies, to edit or download, and the same from a terminal. */
       'id="live-new-manifest"', 'data-action="live-new-raw"', 'Edit YAML', 'data-action="live-new-download"', 'ax --context ax-local apply -f task.yaml']);
-    /* Preset cards are ordered Antigravity, Claude Code, then Blank. */
-    const ia = h.indexOf('data-preset="antigravity"'), ic = h.indexOf('data-preset="claude"'), ib = h.indexOf('data-preset="blank"');
-    if (!(ia > 0 && ia < ic && ic < ib)) throw new Error('preset order: ' + [ia, ic, ib]);
+    /* Two preset cards, Antigravity then Blank: an agent whose image AX can start, and a plain shell. */
+    const ia = h.indexOf('data-preset="antigravity"'), ib = h.indexOf('data-preset="blank"');
+    if (!(ia > 0 && ia < ib) || (h.match(/data-action="live-new-preset-card"/g) || []).length !== 2) throw new Error('preset cards: ' + [ia, ib]);
+    never(h, ['data-preset="claude"', 'Claude Code', 'Anthropic']);
     /* AX refuses spec.retry until it retries tasks, so the form doesn't offer it. */
     never(h, ['Where should it run?', 'Pick a template', 'Customize', 'More options', 'Send a follow-up', 'Try again', 'gVisor', '—', '→', 'live-new-gatemap', 'class="card plan-card"', 'retry', 'Retries']);
     if (!/id="live-new-debug"[^>]*checked/.test(h)) throw new Error('debug access is on by default');
@@ -1079,37 +1084,42 @@ const fire = async (el, type, ev) => { for (const fn of el.on[type] || []) await
     B.storedKeys = keep;
     L.credStatus = {};
   });
-  await check('Start from Claude Code: its image, its key from anthropic-api-creds, and the config its runner reads, with the goal as the prompt', () => {
-    api.ACTIONS['live-new-preset-card']({ dataset: { preset: 'claude' } });
+  await check('the goal can go in the config as the prompt too, for an image that reads it there; no preset turns that on', () => {
     const d = L.draft;
-    if (d.preset !== 'claude') throw new Error('nothing was changed, so it switches without asking: ' + d.preset);
-    if (d.goal !== 'Make the signer tests pass.\nExplain what was wrong.') throw new Error('the goal stays');
-    need(main(p), ['Anthropic API key', 'id="live-new-goal-prompt" data-action="live-new-goal-prompt" checked']);
-    const docs = axDocs(api.liveNewYAML(d, 'text', {}));
-    const gw = docOf(docs, 'Gateway'), t = docOf(docs, 'Task');
-    if (JSON.stringify(gw.spec.egress) !== JSON.stringify([{ https: { hostnames: ['api.anthropic.com'], effects: { replaceHeaders: [{ header: 'x-api-key', credentialUri: 'ate-secret://k8s.io/default/ax-system/anthropic-api-creds/ANTHROPIC_API_KEY' }] } } }])) throw new Error(JSON.stringify(gw.spec.egress));
-    if (JSON.stringify(t.spec.config) !== JSON.stringify({ agent: { model: 'claude-opus-5-5', system: 'You are a careful software engineer working in /workspace.' }, prompt: 'Make the signer tests pass.\nExplain what was wrong.\n' })) throw new Error(JSON.stringify(t.spec.config));
-    if (t.spec.profile.image !== api.LIVE_AGENTS.claude.image || JSON.stringify(t.spec.env) !== JSON.stringify([{ name: 'ANTHROPIC_API_KEY', value: 'placeholder' }])) throw new Error(JSON.stringify(t.spec));
+    if (d.preset !== 'antigravity' || d.goalAsPrompt || d.config !== '') throw new Error(JSON.stringify([d.preset, d.goalAsPrompt, d.config]));
+    need(main(p), ['id="live-new-goal-prompt" data-action="live-new-goal-prompt" >']);
+    const config = () => docOf(axDocs(api.liveNewYAML(d, 'text', {})), 'Task').spec.config;
+    /* Antigravity reads the goal itself (spec.goal.text is its prompt), so its Task has no config. */
+    if (config() !== undefined) throw new Error('no config: ' + JSON.stringify(config()));
+    d.config = 'agent:\n  model: "my-model"\n  system: "You are a careful software engineer working in /workspace."';
+    const agent = { model: 'my-model', system: 'You are a careful software engineer working in /workspace.' };
+    if (JSON.stringify(config()) !== JSON.stringify({ agent })) throw new Error(JSON.stringify(config()));
+    api.ACTIONS['live-new-goal-prompt']({ checked: true });
+    if (!d.goalAsPrompt || JSON.stringify(config()) !== JSON.stringify({ agent, prompt: 'Make the signer tests pass.\nExplain what was wrong.\n' })) throw new Error(JSON.stringify(config()));
+    /* The config is part of what a preset fills in, so starting from another one would ask first. */
+    if (api.liveNewPresetChanges(d).join() !== 'the config') throw new Error(api.liveNewPresetChanges(d).join());
     /* Passing the goal as the prompt is a choice: without it, the config is what you typed. */
-    d.goalAsPrompt = false;
-    if ('prompt' in docOf(axDocs(api.liveNewYAML(d, 'text', {})), 'Task').spec.config) throw new Error('no prompt');
-    d.goalAsPrompt = true;
+    api.ACTIONS['live-new-goal-prompt']({ checked: false });
+    if (d.goalAsPrompt || 'prompt' in config()) throw new Error('no prompt: ' + JSON.stringify(config()));
+    d.config = '';
+    if (api.liveNewPresetChanges(d).length) throw new Error('back as the preset filled it in: ' + api.liveNewPresetChanges(d).join());
   });
   await check('Starting from another preset after you changed what this one filled in asks first, and keeps the goal, the workspace and your hosts', async () => {
     const d = L.draft;
     d.cpu = '3';
     d.hosts.push('docs.example.com');
     if (api.liveNewPresetChanges(d).join() !== 'the resources') throw new Error(api.liveNewPresetChanges(d).join());
-    api.ACTIONS['live-new-preset-card']({ dataset: { preset: 'antigravity' } });
-    need(p.els['#overlay'].innerHTML, ['Start from Antigravity?', 'That replaces the resources.', 'The name, goal, workspace and the hosts you allowed stay as they are.', 'Keep what I typed', 'id="np-go"']);
-    if (d.preset !== 'claude' || d.cpu !== '3') throw new Error('nothing changes before you choose');
+    api.ACTIONS['live-new-preset-card']({ dataset: { preset: 'blank' } });
+    need(p.els['#overlay'].innerHTML, ['Start from Blank?', 'That replaces the resources.', 'The name, goal, workspace and the hosts you allowed stay as they are.', 'Keep what I typed', 'id="np-go"']);
+    if (d.preset !== 'antigravity' || d.cpu !== '3') throw new Error('nothing changes before you choose');
     await fire(dialog(p).querySelector('#np-go'), 'click');
-    if (L.draft.preset !== 'antigravity' || L.draft.cpu !== '2' || !L.draft.hosts.includes('docs.example.com') || !L.draft.goal) throw new Error(JSON.stringify([L.draft.preset, L.draft.cpu, L.draft.hosts, L.draft.goal]));
-    /* Claude Code's credential went with it, and Antigravity's came in. */
-    if (L.draft.creds.length !== 1 || L.draft.creds[0].secret !== 'gemini-api-creds') throw new Error(JSON.stringify(L.draft.creds));
-    /* Back to Blank: the agent's fields and rules go, and the host you allowed keeps the network on. */
-    api.liveNewApplyPreset(L.draft, 'blank');
+    /* Blank's fields came in, Antigravity's credential went with it, and the host you allowed keeps the network on. */
+    if (L.draft.preset !== 'blank' || L.draft.cpu !== '' || !L.draft.hosts.includes('docs.example.com') || !L.draft.goal) throw new Error(JSON.stringify([L.draft.preset, L.draft.cpu, L.draft.hosts, L.draft.goal]));
     if (L.draft.image !== api.LIVE_SHELL_IMAGE || L.draft.command !== "sh -c 'sleep infinity'" || L.draft.creds.length || L.draft.tls.length || L.draft.net !== 'allow') throw new Error(JSON.stringify(L.draft));
+    /* Back to Antigravity: nothing Blank filled in was changed, so it doesn't ask, and Antigravity's credential comes in again. */
+    api.ACTIONS['live-new-preset-card']({ dataset: { preset: 'antigravity' } });
+    if (L.draft.preset !== 'antigravity' || L.draft.cpu !== '2' || L.draft.creds.length !== 1 || L.draft.creds[0].secret !== 'gemini-api-creds' || !L.draft.hosts.includes('docs.example.com')) throw new Error(JSON.stringify([L.draft.preset, L.draft.cpu, L.draft.creds, L.draft.hosts]));
+    api.liveNewApplyPreset(L.draft, 'blank');
     Object.assign(L.draft, { hosts: [], net: 'none', goal: '' });
   });
   await check("A new workspace has every setup option AX has (Git repos, files, skills, setup commands, a setup network) and its MCP servers, in AX's order", () => {
@@ -1169,10 +1179,10 @@ const fire = async (el, type, ev) => { for (const fn of el.on[type] || []) await
     const d = L.draft;
     const before = api.liveNewYAML(d, 'text', {});
     api.ACTIONS['live-new-row-add']({ dataset: { kind: 'env' } });
-    api.ACTIONS['live-new-row-add']({ dataset: { kind: 'files', path: 'CLAUDE.md' } });
+    api.ACTIONS['live-new-row-add']({ dataset: { kind: 'files', path: 'NOTES.md' } });
     api.ACTIONS['live-new-row-add']({ dataset: { kind: 'mcp' } });
     api.ACTIONS['live-new-mcp-kind']({ dataset: { i: '3', kind: 'local' } });
-    if (d.env.length !== 1 || d.files[1].path !== 'CLAUDE.md' || d.mcp[3].kind !== 'local') throw new Error(JSON.stringify([d.env, d.files, d.mcp[3]]));
+    if (d.env.length !== 1 || d.files[1].path !== 'NOTES.md' || d.mcp[3].kind !== 'local') throw new Error(JSON.stringify([d.env, d.files, d.mcp[3]]));
     need(main(p), ['id="nt-env-0-name"', 'aria-label="Variable 1: name"', 'data-action="live-new-row-del" data-kind="env" data-i="0"', 'id="nt-files-1-content"', 'id="nt-mcp-3-command"', 'aria-label="MCP server 4: command and arguments"']);
     /* A row you haven't filled in (the variable) is left out; a file with only a path is written empty. */
     const y = api.liveNewYAML(d, 'text', {});
@@ -1202,7 +1212,7 @@ const fire = async (el, type, ev) => { for (const fn of el.on[type] || []) await
     need(api.liveNewIssues(L.draft).join(' | '), ['Pick a Gateway, or choose No network or Allow hosts.']);
     need(main(p), ['id="sel-live-new-gw-pick"', 'data-value="review-bot-gw"']);
     api.ACTIONS['sel-pick']({ dataset: { key: 'live-new-gw-pick', value: 'review-bot-gw' } });
-    need(main(p), ['It allows api.anthropic.com, github.com.', 'The task gets a copy of its rules when it starts.']);
+    need(main(p), ['It allows generativelanguage.googleapis.com, github.com.', 'The task gets a copy of its rules when it starts.']);
     docs = axDocs(api.liveNewYAML(L.draft, 'text', {}));
     if (docs.length !== 1 || docOf(docs, 'Task').spec.gateway.name !== 'review-bot-gw') throw new Error(JSON.stringify(docs));
     if (api.liveNewIssues(L.draft).length) throw new Error(api.liveNewIssues(L.draft).join(' | '));

@@ -15,7 +15,7 @@
 AX Studio is the local web app for [AX](https://github.com/google/ax), a task orchestrator. It's one small binary that opens in your browser and works with AX on your computer: a Kubernetes cluster in your container runtime that AX sets up for you.
 
 - **Set up AX in one click.** Studio checks this computer, then runs `ax local start` and shows each step as it happens.
-- **Start tasks.** From Antigravity, Claude Code, your own image, or a task file. Each task runs in its own sandbox and can only reach the sites you allow. An API key is added outside the sandbox, so the task never holds it.
+- **Start tasks.** From Antigravity, your own image, or a task file. Each task runs in its own sandbox and can only reach the sites you allow. An API key is added outside the sandbox, so the task never holds it.
 - **See what they do.** Every task's state, what AX recorded, its logs, and a shell inside its sandbox. Suspend, resume or delete it.
 
 ## Quick start
@@ -39,7 +39,10 @@ ax-studio   # opens http://127.0.0.1:8080
 
 **3. Set up AX on this computer.** Studio opens on setup until AX runs here. Click **Set up AX on this computer**: Studio runs `ax local start`, which creates a Kind cluster with Agent Substrate and AX in Docker or Podman. Studio deploys official AX release images matching its [`go.mod`](go.mod) (`v0.4.0`). To use others, set `AX_SERVER_IMAGE`, or enter them under **AX images**.
 
-**4. Start a task.** Click **New task**, pick Antigravity, Claude Code or Blank, describe the goal, and press **Create task**.
+**4. Start a task.** Click **New task**, pick Antigravity or Blank, describe the goal, and press **Create task**.
+
+> [!IMPORTANT]
+> **Upgrading Studio?** Install the matching `ax` (step 1), then click **Update** on **Local cluster**. That redeploys AX with this Studio's images, and your tasks keep running. Studio, `ax` and the AX on this computer need to be the same version of AX, and they don't always say when they aren't. Coming from a v0.4.0 release candidate, an AX that wasn't updated shows tasks without their Gateway, and an `ax` that wasn't updated creates tasks without one.
 
 Stopping Studio (`Ctrl-C`) only stops the web app. AX on this computer and its tasks keep running.
 
@@ -57,7 +60,7 @@ Stopping Studio (`Ctrl-C`) only stops the web app. AX on this computer and its t
 <table>
   <tr>
     <td width="50%" valign="top"><img src="docs/screenshots/setup.png" alt="Set up AX on this computer: system checks, what gets installed, the AX images, and one button."><br><b>Setup.</b> Studio checks this computer, then runs <code>ax local start</code> and shows each step.</td>
-    <td width="50%" valign="top"><img src="docs/screenshots/new-task.png" alt="New task: start from Antigravity, Claude Code or Blank, then the goal, the workspace and the network, with the YAML beside it."><br><b>New task.</b> Start from Antigravity, Claude Code or Blank. The YAML beside it is what Studio applies.</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/new-task.png" alt="New task: start from Antigravity or Blank, then the goal, the workspace and the network, with the YAML beside it."><br><b>New task.</b> Start from Antigravity or Blank. The YAML beside it is what Studio applies.</td>
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="docs/screenshots/task.png" alt="A task's page: what AX recorded, its state, where it runs, and the sites it can reach."><br><b>A task.</b> What AX recorded, its state, where it runs, and the sites it can reach.</td>
@@ -166,6 +169,8 @@ Requests that change something also need the `X-AX-CSRF-Token` header from the b
 <summary><strong>"AX on ax-local and AX Studio are different versions"</strong></summary>
 
 Studio and the ax-server on this computer were built from different versions of AX's API and can't read each other's data (`invalid wire-format data`). Update the older one: **Update** on **Local cluster** redeploys ax-server with Studio's images. Both `ax` and ax-server should be at the version in [`go.mod`](go.mod) or later.
+
+A mismatch doesn't always show this message. After an upgrade, tasks that lost their Gateway, new tasks made without one, or `ax apply` refusing a task with `spec.retry is not supported yet` all mean that `ax` or the AX on this computer is older than Studio. Install the matching `ax`, as in [Quick start](#quick-start), then click **Update**.
 </details>
 
 <details>
@@ -207,8 +212,9 @@ ssh -N -L 8080:127.0.0.1:8080 <host-running-studio>
 
 1. **Stop Studio:** press `Ctrl-C` where it runs.
 2. **Remove AX from this computer:** click **Remove** on **Local cluster**, or run `ax local delete`.
-3. **Remove the binaries and caches:** everything `install.sh` and `ax` put on your computer is in `~/.ax`. That includes `ax`, `ax-studio`, tunnel state, short-lived `ax ssh` certificates, and any `kind` or `kubectl` that `ax` downloaded.
+3. **Remove the binaries and caches:** `go install` put `ax-studio` and `ax` in `$(go env GOPATH)/bin`. Everything AX's installer and `ax` put on your computer is in `~/.ax`. That includes an `ax` from the installer, tunnel state, short-lived `ax ssh` certificates, and any `kind` or `kubectl` that `ax` downloaded.
    ```bash
+   rm -f "$(go env GOPATH)/bin/ax-studio" "$(go env GOPATH)/bin/ax"
    rm -rf ~/.ax
    ```
    Studio never changes your system tools or your `~/.kube/config`. If you added `~/.ax/bin` to your `PATH`, remove that line from your shell profile.

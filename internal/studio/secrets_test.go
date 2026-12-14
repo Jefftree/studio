@@ -86,7 +86,7 @@ func TestCredentialSecretStatus(t *testing.T) {
 	if code, body := get("name=gemini-api-creds&key=OTHER_KEY"); code != http.StatusOK || body["exists"] != true || body["hasKey"] != false {
 		t.Errorf("secret without the key: %d %v", code, body)
 	}
-	if code, body := get("name=anthropic-api-creds&key=ANTHROPIC_API_KEY"); code != http.StatusOK || body["exists"] != false || body["hasKey"] != false {
+	if code, body := get("name=other-api-creds&key=OTHER_API_KEY"); code != http.StatusOK || body["exists"] != false || body["hasKey"] != false {
 		t.Errorf("missing secret: %d %v", code, body)
 	}
 	for _, bad := range []string{"name=Bad_Name&key=K", "name=ok&key=bad%20key", "name=ok&key=K&context=--kubeconfig=/x"} {

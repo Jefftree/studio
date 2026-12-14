@@ -21,10 +21,10 @@
    defines them, and the YAML beside it is what Studio applies: it follows the form as you type, and Edit YAML lets you
    change it by hand.
    - Start from fills the form. Blank is a plain task: AX's runner image (a shell), a command that keeps the
-     sandbox open, debug access on, no workspace and no network, so a first task works without any keys. Antigravity and
-     Claude Code fill in an agent: its image, environment, resources and config, and the Gateway rules that add its API
-     key outside the sandbox. Everything stays editable. Starting from another preset after you changed what the last
-     one filled in asks first; the goal, the workspace and the hosts you allowed stay either way.
+     sandbox open, debug access on, no workspace and no network, so a first task works without any keys. Antigravity
+     fills in an agent: its image, environment and resources, and the Gateway rules that add its API key outside the
+     sandbox. Everything stays editable. Starting from another preset after you changed what the last one filled in
+     asks first; the goal, the workspace and the hosts you allowed stay either way.
    - The workspace is none (an empty /workspace), one already on this computer, or a new one: Git repos, files, skills,
      setup commands and a setup network, in the order AX sets them up, then the MCP servers the task can call.
    - The network is none (no Gateway), a new Gateway (the hosts the task may reach, the credentials it adds to requests
@@ -37,26 +37,22 @@
 
 /* The agents Start from offers. The task page also reads them, to name a task's agent by its image and its key by
    its host. Antigravity uses the agy-cli image from agentexecutor/images (v0.1.0, multi-arch index): agy is built
-   into the image, so its Gateway only needs the Gemini API, with the key added outside the sandbox. */
+   into the image, so its Gateway only needs the Gemini API, with the key added outside the sandbox.
+
+   An agent's image needs a launcher at /usr/local/bin/ax-launcher: AX's runner starts it when the task has a goal and
+   no command. Without one the task runs and nothing happens, so an image goes here only once it ships a launcher. An
+   agent may also set `config` and `goalAsPrompt` (for an image that reads its settings and prompt from the Task's
+   config), `extraEnv` and `tlsPassthrough`: see livePresetFields. */
 const LIVE_AGENTS = {
   antigravity: {
     id: 'antigravity', name: 'Antigravity', desc: "Google's coding agent, on Gemini", keyFrom: 'Gemini', model: '',
     image: 'ghcr.io/agentexecutor/agy-cli@sha256:17abf19c99b012a2e991338b574115f5d7624909117bac6636f72144adfe0928',
     secret: 'gemini-api-creds', keyName: 'GEMINI_API_KEY', host: 'generativelanguage.googleapis.com', header: 'x-goog-api-key',
   },
-  claude: {
-    id: 'claude', name: 'Claude Code', desc: "Anthropic's coding agent", keyFrom: 'Anthropic', model: 'claude-opus-5-5',
-    image: 'ghcr.io/rakyll/ax-images/claude-managed-agents@sha256:1a532d86c58a5fea3005e9c525683cf8f354e2c403be6460a308ad2f8f0510c0',
-    secret: 'anthropic-api-creds', keyName: 'ANTHROPIC_API_KEY', host: 'api.anthropic.com', header: 'x-api-key',
-    /* Its runner reads the agent's settings and the prompt from the Task's config. The prompt is the goal. */
-    config: 'agent:\n  model: "claude-opus-5-5"\n  system: "You are a careful software engineer working in /workspace."',
-    goalAsPrompt: true,
-  },
 };
-/* Start from: Antigravity, Claude Code, or Blank. */
+/* Start from: Antigravity or Blank. */
 const LIVE_PRESETS = {
   antigravity: { name: 'Antigravity', desc: LIVE_AGENTS.antigravity.desc, agent: 'antigravity' },
-  claude: { name: 'Claude Code', desc: LIVE_AGENTS.claude.desc, agent: 'claude' },
   blank: { name: 'Blank', desc: "A plain shell on AX's runner image" },
 };
 /* Hosts a task often needs, to allow with one click. The task page calls a Gateway that allows all of them Balanced. */
@@ -365,7 +361,7 @@ function liveConfigProblem(d) {
   if (text.length > 16384) return 'The config can be up to 16 KiB.';
   const lines = text.split('\n').filter((l) => l.trim() && !/^\s*#/.test(l));
   if (lines.some((l) => /^\s*\t/.test(l))) return 'Indent the config with spaces, not tabs.';
-  if (lines.some((l) => /^---/.test(l)) || lines.filter((l) => !/^\s/.test(l)).some((l) => !/^("[^"]+"|'[^']+'|[A-Za-z0-9_.$-]+)\s*:(\s|$)/.test(l))) return 'Write the config as YAML keys and values, like model: "claude-opus-5-5".';
+  if (lines.some((l) => /^---/.test(l)) || lines.filter((l) => !/^\s/.test(l)).some((l) => !/^("[^"]+"|'[^']+'|[A-Za-z0-9_.$-]+)\s*:(\s|$)/.test(l))) return 'Write the config as YAML keys and values, like key: value.';
   if (d.goalAsPrompt && lines.some((l) => /^prompt\s*:/.test(l))) return 'The config has a prompt already. Remove it, or stop passing the goal as the prompt.';
   return '';
 }
