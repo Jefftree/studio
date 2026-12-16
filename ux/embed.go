@@ -20,8 +20,10 @@ package ux
 import "embed"
 
 // FS holds the UI: the page, its scripts and stylesheets, its images, and the
-// third-party code it uses unchanged (vendor/), with that code's licenses.
+// third-party code it uses unchanged (third_party/), with that code's licenses.
+// Keep embedded assets outside any directory named "vendor" because Go's module
+// zip builder omits vendor/* subdirectories, breaking `go install ...@version`.
 // The tests in tests/ and the READMEs are not part of it.
 //
-//go:embed index.html *.js *.css assets vendor/xterm/*.js vendor/xterm/*.css vendor/xterm/LICENSE-*
+//go:embed index.html *.js *.css assets third_party/xterm/*.js third_party/xterm/*.css third_party/xterm/LICENSE-*
 var FS embed.FS

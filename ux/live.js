@@ -373,7 +373,7 @@ const LIVE_ACTIONS = {
 
 /* ---------- The Terminal: shells in a task's sandbox (ax ssh) ----------
    Each shell is `ax ssh <task>`, run by the Studio server under a pseudo-terminal, with a terminal of its own inside
-   the sandbox, drawn here by xterm.js (vendor/xterm). Keys go to the server as they are typed (a few milliseconds of
+   the sandbox, drawn here by xterm.js (third_party/xterm). Keys go to the server as they are typed (a few milliseconds of
    them per request, one request at a time, in order), and what the shell prints comes back as "sessionData" events
    (base64 of the raw bytes). Ctrl-C, Ctrl-D, Tab, the arrow keys and full-screen programs work as in any terminal.
    A task can have a few shells at once, as tabs. They stay connected while you look at other pages: each keeps its
