@@ -22,14 +22,20 @@ AX Studio is the local web app for [AX](https://github.com/google/ax), a task or
 
 You need `ax`, AX's command-line tool, at the version Studio is built against or later. Studio uses it to set up AX, start tasks and open shells.
 
-**1. Install Studio and `ax`** (needs Go 1.27 or later):
+**1. Install Studio and `ax`:**
+
+```bash
+curl -fsSL https://github.com/agentexecutor/studio/releases/latest/download/install.sh | sh
+```
+
+This installs `ax-studio` and the matching `ax` (`v0.4.0`) into `~/.ax/bin`. Make sure `~/.ax/bin` is on your `PATH`.
+
+Or, with Go 1.27 or later:
 
 ```bash
 go install github.com/agentexecutor/studio/cmd/ax-studio@latest
 go install github.com/google/ax/cmd/ax@v0.4.0
 ```
-
-Both land in `$(go env GOPATH)/bin` (usually `~/go/bin`), which needs to be on your `PATH`. You can also install `ax` from its [v0.4.0 release](https://github.com/google/ax/releases/tag/v0.4.0) with `curl -fsSL https://github.com/google/ax/releases/download/v0.4.0/install.sh | sh`.
 
 **2. Start Studio:**
 
@@ -212,10 +218,10 @@ ssh -N -L 8080:127.0.0.1:8080 <host-running-studio>
 
 1. **Stop Studio:** press `Ctrl-C` where it runs.
 2. **Remove AX from this computer:** click **Remove** on **Local cluster**, or run `ax local delete`.
-3. **Remove the binaries and caches:** `go install` put `ax-studio` and `ax` in `$(go env GOPATH)/bin`. Everything AX's installer and `ax` put on your computer is in `~/.ax`. That includes an `ax` from the installer, tunnel state, short-lived `ax ssh` certificates, and any `kind` or `kubectl` that `ax` downloaded.
+3. **Remove the binaries and caches:** Everything the installer and `ax` put on your computer is in `~/.ax` (including `ax-studio`, `ax`, tunnel state, short-lived `ax ssh` certificates, and any `kind` or `kubectl` that `ax` downloaded). If you used `go install`, also remove them from `$(go env GOPATH)/bin`:
    ```bash
-   rm -f "$(go env GOPATH)/bin/ax-studio" "$(go env GOPATH)/bin/ax"
    rm -rf ~/.ax
+   rm -f "$(go env GOPATH)/bin/ax-studio" "$(go env GOPATH)/bin/ax"
    ```
    Studio never changes your system tools or your `~/.kube/config`. If you added `~/.ax/bin` to your `PATH`, remove that line from your shell profile.
 
@@ -239,7 +245,7 @@ make verify                            # make test, then gofmt and go vet (what 
 
 ### Release
 
-A release is the `ax-studio` binary for Linux and macOS (amd64 and arm64). Tag a commit on `main` or a `release-*` branch and push the tag. [The Release workflow](.github/workflows/release.yml) tests, builds and publishes `ax-studio_<os>_<arch>.tar.gz` for each platform, with `checksums.txt`, to a GitHub release for the tag:
+A release is the `ax-studio` binary for Linux and macOS (amd64 and arm64). Tag a commit on `main` or a `release-*` branch and push the tag. [The Release workflow](.github/workflows/release.yml) tests, builds and publishes `ax-studio_<os>_<arch>.tar.gz` for each platform, with `checksums.txt` and `install.sh`, to a GitHub release for the tag:
 
 ```bash
 git tag v0.1.0 <commit>

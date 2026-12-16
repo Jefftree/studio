@@ -41,6 +41,15 @@ dist:
 		rm -rf "$$stage"; \
 	done
 	cd dist && sha256sum ax-studio_*.tar.gz > checksums.txt
+	@case "$(VERSION)" in \
+		v*) \
+			sed 's|^STUDIO_VERSION="[$$]{STUDIO_VERSION:-}"$$|STUDIO_VERSION="$${STUDIO_VERSION:-$(VERSION)}"|' install.sh > dist/install.sh; \
+			grep -qF 'STUDIO_VERSION="$${STUDIO_VERSION:-$(VERSION)}"' dist/install.sh || { echo "error: failed to stamp STUDIO_VERSION in dist/install.sh" >&2; exit 1; }; \
+			;; \
+		*) cp install.sh dist/install.sh ;; \
+	esac
+	chmod 0755 dist/install.sh
+	sh -n dist/install.sh
 
 test:
 	@set -e; for suite in ux/tests/smoke_*.cjs; do echo "==> node $$suite"; node "$$suite" > /dev/null || { node "$$suite" | tail -n 20; exit 1; }; done

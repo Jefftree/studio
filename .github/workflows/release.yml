@@ -116,6 +116,7 @@ jobs:
           path: |
             dist/ax-studio_*.tar.gz
             dist/checksums.txt
+            dist/install.sh
           if-no-files-found: error
 
       # A release is never changed once it exists: this fails if the tag
@@ -127,7 +128,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          files=(dist/ax-studio_*.tar.gz dist/checksums.txt)
+          files=(dist/ax-studio_*.tar.gz dist/checksums.txt dist/install.sh)
           flags=(--title "AX Studio $TAG" --generate-notes --verify-tag)
           case "$TAG" in
             *-*) flags+=(--prerelease) ;;
