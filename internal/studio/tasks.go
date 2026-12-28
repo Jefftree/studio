@@ -26,10 +26,10 @@ import (
 
 	"github.com/agentexecutor/studio/internal/kube"
 	"github.com/google/ax/pkg/apis/v1alpha1"
+	"go.yaml.in/yaml/v4"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
-	"gopkg.in/yaml.v3"
 )
 
 // Task endpoints for the web UI.

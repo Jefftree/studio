@@ -134,7 +134,7 @@ function liveSetCliHTML() {
     ['Remove it', 'ax local delete'],
     ['List your tasks', c(['get', 'tasks'])],
     ['Read a task and its task file', c(['get', 'task', '<name>'])],
-    ['Start a task from its files', `${c(['apply', '-f', 'task.yaml'])} · ${c(['resume', 'task', '<name>'])}`],
+    ['Start a task from its files', `${c(['create', '-f', 'task.yaml'])} · ${c(['resume', 'task', '<name>'])}`],
     ['Suspend or resume a task', `${c(['suspend', 'task', '<name>'])} · ${c(['resume', 'task', '<name>'])}`],
     ['Open a shell in its sandbox', c(['ssh', '<name>'])],
     ['Delete a task', c(['delete', 'task', '<name>'])],

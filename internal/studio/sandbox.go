@@ -40,7 +40,7 @@ var allowedAXSubcommands = map[string]bool{
 	"version": true,
 	"ctx":     true,
 	"get":     true,
-	"apply":   true,
+	"create":  true,
 	"delete":  true,
 	"suspend": true,
 	"resume":  true,
@@ -64,11 +64,14 @@ func validateAXArgs(args []string) (string, error) {
 		if !allowedAXSubcommands[a] {
 			return "", fmt.Errorf("subcommand %q is not permitted via Studio exec bridge", a)
 		}
-		// Reject local file reads via `apply -f <path>`; only stdin `-f -` is allowed from browser.
-		if a == "apply" {
+		// Reject local file reads via `create -f <path>`; only stdin `-f -` is allowed from browser.
+		if a == "create" {
 			for j := i + 1; j < len(args); j++ {
 				if (args[j] == "-f" || args[j] == "--file") && j+1 < len(args) && args[j+1] != "-" {
-					return "", errors.New("browser apply only supports stdin (-f -)")
+					return "", errors.New("browser create only supports stdin (-f -)")
+				}
+				if (strings.HasPrefix(args[j], "-f=") && args[j] != "-f=-") || (strings.HasPrefix(args[j], "--file=") && args[j] != "--file=-") {
+					return "", errors.New("browser create only supports stdin (-f -)")
 				}
 			}
 		}
@@ -97,8 +100,8 @@ func (s *Server) handleAXExec(w http.ResponseWriter, r *http.Request) {
 
 	timeout := 90 * time.Second
 	switch subcommand {
-	case "apply":
-		// ax apply blocks while ax-server pre-warms any new Workspace (5m RPC timeout).
+	case "create":
+		// ax create blocks while ax-server pre-warms any new Workspace (5m RPC timeout).
 		timeout = 6 * time.Minute
 	case "promote":
 		// ax promote waits for the workspace to be set up on the target and

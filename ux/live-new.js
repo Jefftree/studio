@@ -18,7 +18,7 @@
 
    New task is a form that follows AX's own specs. A task is a Task, the Workspace it starts from and the Gateway its
    network goes through, as ax.io/v1alpha1 resources. The form has a section for each, with their fields in the order AX
-   defines them, and the YAML beside it is what Studio applies: it follows the form as you type, and Edit YAML lets you
+   defines them, and the YAML beside it is what Studio creates: it follows the form as you type, and Edit YAML lets you
    change it by hand.
    - Start from fills the form. Blank is a plain task: AX's runner image (a shell), a command that keeps the
      sandbox open, debug access on, no workspace and no network, so a first task works without any keys. Antigravity
@@ -32,7 +32,7 @@
      what the workspace needs, because AX on this computer sets a workspace up inside the task's sandbox, on the task's
      network.
    - Create task stores each key you typed as a secret on the cluster (POST /api/secrets/credential), has the Studio
-     server run `ax apply -f -` on the YAML, then `ax resume task` (a task can start suspended), and opens the task.
+     server run `ax create -f -` on the YAML, then `ax resume task` (a task can start suspended), and opens the task.
      Load a task file opens a file from this computer in the YAML editor; Download saves the YAML. */
 
 /* The agents Start from offers. The task page also reads them, to name a task's agent by its image and its key by
@@ -590,13 +590,14 @@ function liveYAMLHTML(text) {
 }
 
 /* ---------- Creating it ---------- */
-/** What ax apply said, or what to do about it when AX on this computer can't take part of the files yet. */
-function liveNewApplyError(r) {
+/** What ax create said, or what to do about it when AX on this computer can't take part of the files yet. */
+function liveNewCreateError(r) {
   const all = `${r.stderr || ''}\n${r.stdout || ''}`;
+  if (/unknown command "create"/i.test(all)) return "Your ax command is older than Studio needs (it doesn't have ax create yet). Update ax and try again.";
   if (/spec\.setup\.gateway is not supported yet/.test(all)) return "AX on this computer doesn't support a setup network yet. Set Setup network to None: setup then uses the task's own network.";
   if (/spec\.profile is not supported yet/.test(all)) return "AX on this computer doesn't support a profile on a workspace yet. Put the image and resources on the Task.";
-  const out = String(r.stdout || '').replace(/^(gateway|workspace|task)\.ax\.io\/\S+ (created|configured|unchanged)\r?$/gm, '');
-  return liveLastLine(r.stderr || out) || (r.status < 0 ? 'Timed out while setting up the workspace.' : 'ax apply failed.');
+  const out = String(r.stdout || '').replace(/^(gateway|workspace|task)\.ax\.io\/\S+ created\r?$/gm, '');
+  return liveLastLine(r.stderr || out) || (r.status < 0 ? 'Timed out while setting up the workspace.' : 'ax create failed.');
 }
 async function liveNewRun() {
   const d = LIVE.draft;
@@ -618,23 +619,31 @@ async function liveNewRun() {
     }
     step('Creating the task…');
     const ownWs = !d.raw && d.ws === 'new' && !liveNewWsDoc(liveOwnName('ws', d)) ? liveOwnName('ws', d) : '';
-    const made = [];
-    const apply = async (field) => {
-      const res = await studioApi.ax(scope.concat(['apply', '-f', '-']), d.raw ? d.yaml : liveNewYAML(d, field, uris));
-      for (const m of String(res.stdout || '').matchAll(/^(gateway|workspace)\.ax\.io\/(\S+) created$/gm)) made.push([m[1], m[2]]);
-      return res;
-    };
-    let r = await apply('text');
-    if (r.status !== 0 && !d.raw && /unknown field "text"/.test(`${r.stderr}${r.stdout}`)) r = await apply('spec');
-    if (r.status !== 0) {
-      if (ownWs && !/already exists/.test(`${r.stderr || ''}\n${r.stdout || ''}`) && !made.some(([k, n]) => k === 'workspace' && n === ownWs)) {
-        made.push(['workspace', ownWs]);
-      }
-      /* ax apply stops at the first file AX refuses. What it made before that goes again, so trying again starts clean. */
-      for (const [kind, name] of made.reverse()) {
+    let made = [];
+    const cleanup = async () => {
+      /* ax create is create-only and stops at the first file AX refuses. Remove what it created before that so retrying starts clean. */
+      const toDelete = made.slice().reverse();
+      made = [];
+      for (const [kind, name] of toDelete) {
         try { await studioPost(`/api/${kind}s/delete`, { context: ctx, atespace: LIVE.atespace, name }); } catch (e) { /* Home lists it as unused */ }
       }
-      throw new Error(liveNewApplyError(r));
+    };
+    const create = async (field) => {
+      const res = await studioApi.ax(scope.concat(['create', '-f', '-']), d.raw ? d.yaml : liveNewYAML(d, field, uris));
+      for (const m of String(res.stdout || '').matchAll(/^(gateway|workspace)\.ax\.io\/(\S+) created\r?$/gm)) made.push([m[1], m[2]]);
+      return res;
+    };
+    let r = await create('text');
+    if (r.status !== 0 && !d.raw && /unknown field "text"/.test(`${r.stderr}${r.stdout}`)) {
+      await cleanup();
+      r = await create('spec');
+    }
+    if (r.status !== 0) {
+      if (ownWs && !/already exists/i.test(`${r.stderr || ''}\n${r.stdout || ''}`) && !made.some(([k, n]) => k === 'workspace' && n === ownWs)) {
+        made.push(['workspace', ownWs]);
+      }
+      await cleanup();
+      throw new Error(liveNewCreateError(r));
     }
     const created = d.raw ? liveYAMLTaskName(d.yaml) : liveDraftName(d);
     if (!d.raw && d.ws === 'new') liveNewGit(d).reverse().forEach((g) => liveRememberRepo(g.repo));
@@ -874,7 +883,7 @@ function liveNewGwExistingHTML(d) {
   if (!R.at && !R.gateways.length) return R.error ? `<span class="prow-hint nt-warn">Couldn't read the Gateways on this computer: ${esc(R.error)}</span>` : `<span class="prow-hint">${icon('loader', 'xs')} Reading the Gateways on this computer…</span>`;
   if (!R.gateways.length) return '<span class="prow-hint">There are no Gateways on this computer yet. Choose Allow hosts to make one.</span>';
   const doc = liveNewGwDoc(d.gateway);
-  let note = 'The task gets a copy of its rules when it starts. Later changes to the Gateway don\'t reach it.';
+  let note = 'The task gets a copy of its rules when it starts.';
   if (doc) {
     const hosts = liveNewGwHosts(doc);
     const miss = liveNewWsNeeds(d).filter((n) => !liveHostCovered(n.host, hosts));
@@ -973,21 +982,21 @@ function liveNewStatusHTML(d) {
 }
 function liveNewCliHTML(d) {
   const name = d.raw ? liveYAMLTaskName(d.yaml) || '<name>' : liveDraftName(d);
-  return `${cliHint(liveCmd(['apply', '-f', 'task.yaml']))}${cliHint(liveCmd(['resume', 'task', name]))}`;
+  return `${cliHint(liveCmd(['create', '-f', 'task.yaml']))}${cliHint(liveCmd(['resume', 'task', name]))}`;
 }
 function liveNewYamlCardHTML(d) {
   const docs = (liveNewYAML(d, 'text', {}).match(/^kind: (\w+)$/gm) || []).map((x) => x.slice(6));
   return `<aside class="card nt-yaml" aria-labelledby="nt-yaml-h" id="live-new-yaml-card">
       <div class="nt-yaml-head"><h2 id="nt-yaml-h">YAML preview</h2><span class="muted small" id="live-new-docs">${esc(docs.join(', '))}</span></div>
       <div class="nt-status" id="live-new-status">${liveNewStatusHTML(d)}</div>
-      <pre class="manifest" id="live-new-manifest" tabindex="0" aria-label="The YAML Studio applies">${liveYAMLHTML(liveNewYAML(d, 'text', {}))}</pre>
+      <pre class="manifest" id="live-new-manifest" tabindex="0" aria-label="The YAML Studio creates">${liveYAMLHTML(liveNewYAML(d, 'text', {}))}</pre>
       <div class="btn-row nt-yaml-acts"><button type="button" class="btn sm" data-action="live-new-raw">${icon('pencil', 'sm')}Edit YAML</button>
         <button type="button" class="btn sm" data-action="live-new-download">${icon('download', 'sm')}Download</button></div>
       <div class="nt-cli" id="live-new-cli">${liveNewCliHTML(d)}</div>
     </aside>`;
 }
 function liveNewCommitStatusHTML(d) {
-  if (d.raw) return `<span class="nt-ok">${icon('checkCircle', 'sm')}Applies YAML as written</span>`;
+  if (d.raw) return `<span class="nt-ok">${icon('checkCircle', 'sm')}Creates from YAML as written</span>`;
   const issues = liveNewIssues(d);
   if (!issues.length) return `<span class="nt-ok">${icon('checkCircle', 'sm')}Ready to create</span>`;
   return `<span class="nt-todo">${icon('alert', 'sm')}${issues.length === 1 ? '1 thing to fix first' : `${issues.length} things to fix first`}</span>`;
@@ -1031,13 +1040,13 @@ function liveViewNew() {
   const ready = !liveNewIssues(d).length;
   const head = `<div class="new-head nt-head">
       <div class="nt-title">${axo(ready ? 'wave' : 'idle', { decorative: true }).replace('<svg ', '<svg data-follow ')}<div><h1 tabindex="-1">New task</h1>
-        <p class="lede">${d.raw ? 'AX runs it on this computer, in its own sandbox. Create task applies the YAML below as written.' : "Configure a Task, its Workspace, and its Gateway on this computer. The YAML preview updates as you go."}</p></div></div>
+        <p class="lede">${d.raw ? 'AX runs it on this computer, in its own sandbox. Create task creates the YAML below as written.' : "Configure a Task, its Workspace, and its Gateway on this computer. The YAML preview updates as you go."}</p></div></div>
     </div>
     <div id="live-new-error">${d.error ? `<div class="setup-alert warn" role="alert" style="margin-top:14px">${icon('alert')}<div class="sa-body"><strong>Couldn't create task</strong><p class="small" style="overflow-wrap:anywhere">${esc(d.error)}</p></div></div>` : ''}</div>`;
   let body;
   if (d.raw) {
     body = `<section class="nt-raw" aria-labelledby="nt-raw-h">
-        <div class="step-head"><h2 id="nt-raw-h">Task YAML</h2><span class="muted">Create task applies it as written, with <code>ax apply</code>.</span>
+        <div class="step-head"><h2 id="nt-raw-h">Task YAML</h2><span class="muted">Create task creates it as written, with <code>ax create</code>.</span>
           <div class="btn-row" style="margin-left:auto"><button type="button" class="btn sm" data-action="live-new-load">${icon('upload', 'sm')}Load a task file…</button><button type="button" class="btn sm" data-action="live-new-form">${icon('undo', 'sm')}Back to the form</button><button type="button" class="btn sm" data-action="live-new-download">${icon('download', 'sm')}Download</button></div></div>
         <textarea class="textarea mono" id="live-new-yaml" data-live-new="yaml" rows="26" spellcheck="false" aria-labelledby="nt-raw-h" aria-describedby="nt-raw-note">${esc(d.yaml)}</textarea>
         <p class="prow-hint" id="nt-raw-note">The form doesn't follow edits made here. Back to the form leaves them behind.</p>

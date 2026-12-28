@@ -101,7 +101,7 @@ Everything Studio does has an `ax` equivalent, so an agent should drive AX direc
 |:---|:---|
 | Your tasks | `ax --context ax-local get tasks` |
 | A task's details | `ax --context ax-local get task <name>` |
-| New task | `ax --context ax-local apply -f task.yaml`, then `ax --context ax-local resume task <name>` |
+| New task | `ax --context ax-local create -f task.yaml`, then `ax --context ax-local resume task <name>` |
 | Suspend, resume, delete | `ax --context ax-local suspend task <name>` (or `resume`, `delete`) |
 | Terminal | `ax --context ax-local ssh <name>` |
 | AX on this computer | `ax local start`, `ax local stop`, `ax local delete`, `ax local status -o json` |
@@ -170,7 +170,7 @@ Requests that change something also need the `X-AX-CSRF-Token` header from the b
 
 Studio and the ax-server on this computer were built from different versions of AX's API and can't read each other's data (`invalid wire-format data`). Update the older one: **Update** on **Local cluster** redeploys ax-server with Studio's images. Both `ax` and ax-server should be at the version in [`go.mod`](go.mod) or later.
 
-A mismatch doesn't always show this message. After an upgrade, tasks that lost their Gateway, new tasks made without one, or `ax apply` refusing a task with `spec.retry is not supported yet` all mean that `ax` or the AX on this computer is older than Studio. Install the matching `ax`, as in [Quick start](#quick-start), then click **Update**.
+A mismatch doesn't always show this message. After an upgrade, tasks that lost their Gateway, new tasks made without one, or `ax create` refusing a task with `spec.retry is not supported yet` all mean that `ax` or the AX on this computer is older than Studio. Install the matching `ax`, as in [Quick start](#quick-start), then click **Update**.
 </details>
 
 <details>

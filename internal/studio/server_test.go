@@ -188,7 +188,9 @@ func TestServerSecurityControls(t *testing.T) {
 		`{"program":"/bin/sh","args":["-c","id"]}`,
 		`{"program":"kubectl","args":["config","current-context"]}`,
 		`{"program":"ax","args":["local","delete"]}`,
-		`{"program":"ax","args":["apply","-f","/etc/passwd"]}`,
+		`{"program":"ax","args":["apply","-f","-"]}`,
+		`{"program":"ax","args":["create","-f","/etc/passwd"]}`,
+		`{"program":"ax","args":["create","-f=/etc/passwd"]}`,
 	} {
 		req = httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/api/ax/exec", strings.NewReader(payload))
 		req.AddCookie(cookie)
@@ -301,13 +303,19 @@ func TestValidateAXArgs(t *testing.T) {
 	if err != nil || sub != "suspend" {
 		t.Fatalf("validateAXArgs(suspend) = (%q, %v), want (suspend, nil)", sub, err)
 	}
+	sub, err = validateAXArgs([]string{"--context", "ax-local", "-a", "default", "create", "-f", "-"})
+	if err != nil || sub != "create" {
+		t.Fatalf("validateAXArgs(create) = (%q, %v), want (create, nil)", sub, err)
+	}
 	for _, bad := range [][]string{
 		nil,
 		{"--context", "ax-local", "promote", "task", "demo", "--to", "team-gke"},
 		{"--context", "local"},
 		{"local", "delete"},
 		{"--kubeconfig", "/tmp/x", "get", "tasks"},
-		{"apply", "--file", "/etc/passwd"},
+		{"apply", "-f", "-"},
+		{"create", "--file", "/etc/passwd"},
+		{"create", "--file=/etc/passwd"},
 	} {
 		if _, err := validateAXArgs(bad); err == nil {
 			t.Errorf("validateAXArgs(%q) succeeded, want an error", bad)
@@ -327,7 +335,7 @@ func (r deadlineRunner) Run(ctx context.Context, _ kube.Spec) (kube.Result, erro
 	return kube.Result{}, nil
 }
 
-func TestAXExecApplyTimeoutCoversWorkspacePrewarm(t *testing.T) {
+func TestAXExecCreateTimeoutCoversWorkspacePrewarm(t *testing.T) {
 	runner := deadlineRunner{rem: make(chan time.Duration, 2)}
 	srv, err := NewServer(Options{Addr: "127.0.0.1:0", AXBinary: "ax", Runner: runner})
 	if err != nil {
@@ -352,7 +360,7 @@ func TestAXExecApplyTimeoutCoversWorkspacePrewarm(t *testing.T) {
 	if d := exec(`{"program":"ax","args":["version"]}`); d > 2*time.Minute {
 		t.Errorf("version timeout = %v, want <= 90s", d)
 	}
-	if d := exec(`{"program":"ax","args":["--context","ax-local","-a","default","apply","-f","-"],"stdin":"apiVersion: ax.io/v1alpha1\nkind: Task\n"}`); d < 5*time.Minute {
-		t.Errorf("apply timeout = %v, want >= 5m for workspace pre-warming", d)
+	if d := exec(`{"program":"ax","args":["--context","ax-local","-a","default","create","-f","-"],"stdin":"apiVersion: ax.io/v1alpha1\nkind: Task\n"}`); d < 5*time.Minute {
+		t.Errorf("create timeout = %v, want >= 5m for workspace pre-warming", d)
 	}
 }

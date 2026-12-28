@@ -146,7 +146,8 @@ func TestOperationStagesMoveForwardOnAxProgressLinesOnly(t *testing.T) {
 		defer close(done)
 		for _, l := range []string{
 			"==> Creating Kind cluster \"ax-local\"...",
-			"    Waiting for Substrate pods", // not an ax step: no stage change
+			"==> Starting ax-postgres in namespace \"ax-system\"...", // early postgres pre-start before Substrate must not jump to ax
+			"    Waiting for Substrate pods",                         // not an ax step: no stage change
 			"==> Installing Agent Substrate v1.0.0 (ate-system)...",
 			"==> Creating gVisor WorkerPool \"default\" (1 worker)...",
 			"==> Deploying ax-postgres and ax-server (ax-system)...",

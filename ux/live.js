@@ -1022,8 +1022,8 @@ async function liveSampleTask() {
   LIVE.sampleBusy = true;
   render({ keepScroll: true });
   try {
-    const r = await studioApi.ax(scope.concat(['apply', '-f', '-']), yaml);
-    if (r.status !== 0) throw new Error(liveLastLine(r.stderr || r.stdout) || 'ax apply failed.');
+    const r = await studioApi.ax(scope.concat(['create', '-f', '-']), yaml);
+    if (r.status !== 0) throw new Error(liveLastLine(r.stderr || r.stdout) || 'ax create failed.');
     const s = await studioApi.ax(scope.concat(['resume', 'task', name]));
     if (s.status !== 0) toast(`Created <span class="mono">${esc(name)}</span>, but it didn't start: ${esc(liveLastLine(s.stderr || s.stdout))}`, { icon: 'alert', timeout: 9000 });
     else toast(`Started <span class="mono">${esc(name)}</span>`, { icon: 'play' });
@@ -1085,7 +1085,7 @@ function liveViewHome() {
       </div>
       <section class="card home-cli-card" aria-label="From the command line">
         <div class="hcc-copy"><strong>Or start from the command line</strong><span class="small muted">Tasks started with <span class="mono">ax</span> appear here automatically.</span></div>
-        <div class="hcc-cmds">${cliHint(liveCmd(['apply', '-f', 'task.yaml']))}${cliHint(liveCmd(['resume', 'task', '<name>']))}</div>
+        <div class="hcc-cmds">${cliHint(liveCmd(['create', '-f', 'task.yaml']))}${cliHint(liveCmd(['resume', 'task', '<name>']))}</div>
       </section>`;
     return { title: 'Home', crumbs: [{ label: 'Home' }], html, wide: true };
   }
@@ -1573,7 +1573,7 @@ function livePaletteItems() {
   const go = (h) => () => { location.hash = h; };
   items.push(
     { group: 'Go to', label: 'Home', icon: 'home', cli: '', run: go('#/') },
-    { group: 'Go to', label: 'New task', icon: 'plus', cli: liveCmd(['apply', '-f', 'task.yaml']), run: go('#/new'), keys: 'N' },
+    { group: 'Go to', label: 'New task', icon: 'plus', cli: liveCmd(['create', '-f', 'task.yaml']), run: go('#/new'), keys: 'N' },
     { group: 'Go to', label: 'Tasks', icon: 'layers', cli: liveCmd(['get', 'tasks']), run: go('#/tasks') },
     { group: 'Go to', label: 'Workspaces and Gateways', icon: 'folder', cli: liveCmd(['get', 'workspaces']), run: go('#/tasks/resources') },
     { group: 'Go to', label: 'Local cluster', icon: 'server', cli: 'ax local status', run: go('#/places') },

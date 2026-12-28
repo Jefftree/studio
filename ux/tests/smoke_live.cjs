@@ -78,7 +78,7 @@ const PATCH_SIGNER = 'diff --git a/src/signer.py b/src/signer.py\nindex 1111111.
 const PATCH_NOTE = 'diff --git a/notes/why.md b/notes/why.md\nnew file mode 100644\n--- /dev/null\n+++ b/notes/why.md\n@@ -0,0 +1,2 @@\n+# Why it was flaky\n+The clock was read twice.\n\\ No newline at end of file\n';
 
 /* ---------- What AX reads ----------
-   ax apply decodes each YAML document generically, turns it into JSON and decodes that strictly with protojson: a field
+   ax create decodes each YAML document generically, turns it into JSON and decodes that strictly with protojson: a field
    AX doesn't know, or a value of the wrong type (a number where AX wants a string), is an error. parseYAML reads the
    YAML Studio writes (block mappings and sequences, flow lists, quoted and plain scalars, | blocks), and checkAX checks
    a document against AX's ax.io/v1alpha1 types (task.proto, workspace.proto, gateway.proto, common.proto, and Agent
@@ -328,14 +328,14 @@ function makeBackend(opts) {
     const ok = (stdout, stderr) => ({ status: 0, stdout, stderr: stderr || '' });
     const err = (m) => ({ status: 1, stdout: '', stderr: 'Error: ' + m + '\n' });
     if (a[0] === 'version') return ok('ax version v0.1.0\n');
-    if (a[0] === 'apply') {
+    if (a[0] === 'create') {
       B.applied.push(stdin);
-      /* As ax apply does: decode the documents, then check each strictly against AX's types and create what it names,
-         one at a time. It stops at the first one AX refuses, with what it made before that printed. */
+      /* As ax create does: decode the documents, then check each strictly against AX's types and create what it names,
+         one at a time. Resources are create-only, so existing Gateways or Ready Workspaces fail with AlreadyExists. */
       let docs;
       try { docs = parseYAML(stdin); } catch (e) { return err('decoding document: ' + e.message); }
       const out = [];
-      const fail = (k, m) => ({ status: 1, stdout: out.map((x) => x + '\n').join(''), stderr: `Error: applying document ${k + 1}: ${m}\n` });
+      const fail = (k, m) => ({ status: 1, stdout: out.map((x) => x + '\n').join(''), stderr: `Error: creating document ${k + 1}: ${m}\n` });
       for (const [k, doc] of docs.entries()) {
         const goal = doc && doc.kind === 'Task' && doc.spec && doc.spec.goal;
         if (goal) {
@@ -348,6 +348,7 @@ function makeBackend(opts) {
         if (doc.kind === 'Task' && doc.spec.retry) return fail(k, 'rpc error: code = Unimplemented desc = spec.retry is not supported yet');
         const name = doc.metadata.name;
         if (doc.kind === 'Task') {
+          if (find(ctx, name)) return fail(k, `rpc error: code = AlreadyExists desc = task default/${name} already exists`);
           const spec = Object.assign({ sessionId: 'uid-' + name }, doc.spec);
           const goalText = spec.goal ? spec.goal.text : '';
           delete spec.goal;
@@ -358,14 +359,16 @@ function makeBackend(opts) {
           if (doc.kind === 'Workspace' && at >= 0 && arr[at].status && arr[at].status.phase === 'Failed') {
             return fail(k, `rpc error: code = FailedPrecondition desc = workspace default/${name} failed setup; delete and recreate it`);
           }
+          if (at >= 0) {
+            return fail(k, `rpc error: code = AlreadyExists desc = ${doc.kind.toLowerCase()} default/${name} already exists`);
+          }
           if (doc.kind === 'Workspace' && B.failWsSetup) {
             const failed = { kind: 'Workspace', metadata: { name, atespace: 'default' }, spec: doc.spec, status: { phase: 'Failed' } };
-            if (at >= 0) arr[at] = failed; else arr.push(failed);
+            arr.push(failed);
             return fail(k, 'rpc error: code = FailedPrecondition desc = preparing workspace: git clone failed');
           }
           const res = Object.assign({ kind: doc.kind, metadata: { name, atespace: 'default' }, spec: doc.spec }, doc.kind === 'Workspace' ? { status: { phase: 'Ready' } } : {});
-          if (at >= 0) arr[at] = res; else arr.push(res);
-          if (at >= 0) { out.push(`${doc.kind.toLowerCase()}.ax.io/${name} unchanged`); continue; }
+          arr.push(res);
         }
         out.push(`${doc.kind.toLowerCase()}.ax.io/${name} created`);
       }
@@ -706,7 +709,7 @@ const fire = async (el, type, ev) => { for (const fn of el.on[type] || []) await
     await settle();
     const calls = B.ax.slice(before);
     const name = (/^--context ax-local -a default resume task (sample-[0-9a-f]{6})$/.exec(calls[1] || '') || [])[1];
-    if (calls[0] !== '--context ax-local -a default apply -f -' || !name) throw new Error(calls.join(' | '));
+    if (calls[0] !== '--context ax-local -a default create -f -' || !name) throw new Error(calls.join(' | '));
     const y = B.applied[B.applied.length - 1];
     need(y, ['kind: Task', `  name: "${name}"`, '  commands: ["sh", "-c", "echo Hello from a sandbox on this computer; sleep infinity"]', '  debug: true']);
     /* AX's runner image (AX has no default task image), and nothing it would need to set up or reach. */
@@ -1008,8 +1011,8 @@ const fire = async (el, type, ev) => { for (const fn of el.on[type] || []) await
       'id="live-new-preset-key"', 'id="live-new-adv-net"', 'Advanced network options',
       /* The workspace starts at none, as a radio group; Antigravity starts with Allow hosts. */
       'aria-checked="true" data-action="live-new-ws" data-ws="none"', 'aria-checked="true" data-action="live-new-net" data-net="allow"',
-      /* The YAML panel: what Studio applies, to edit or download, and the same from a terminal. */
-      'id="live-new-manifest"', 'data-action="live-new-raw"', 'Edit YAML', 'data-action="live-new-download"', 'ax --context ax-local apply -f task.yaml']);
+      /* The YAML panel: what Studio creates, to edit or download, and the same from a terminal. */
+      'id="live-new-manifest"', 'data-action="live-new-raw"', 'Edit YAML', 'data-action="live-new-download"', 'ax --context ax-local create -f task.yaml']);
     /* Two preset cards, Antigravity then Blank: an agent whose image AX can start, and a plain shell. */
     const ia = h.indexOf('data-preset="antigravity"'), ib = h.indexOf('data-preset="blank"');
     if (!(ia > 0 && ia < ib) || (h.match(/data-action="live-new-preset-card"/g) || []).length !== 2) throw new Error('preset cards: ' + [ia, ib]);
@@ -1338,7 +1341,7 @@ const fire = async (el, type, ev) => { for (const fn of el.on[type] || []) await
     await settle();
     if (JSON.stringify(B.secrets) !== '[{"context":"ax-local","name":"gemini-api-creds","key":"GEMINI_API_KEY","length":17}]') throw new Error(JSON.stringify(B.secrets));
     const tail = B.ax.slice(-2).join(' | ');
-    if (tail !== `--context ax-local -a default apply -f - | --context ax-local -a default resume task ${name}`) throw new Error(tail);
+    if (tail !== `--context ax-local -a default create -f - | --context ax-local -a default resume task ${name}`) throw new Error(tail);
     const applied = B.applied[B.applied.length - 1];
     if (applied.includes('sk-not-a-real-key')) throw new Error('the key never goes into the YAML');
     const docs = axDocs(applied);
@@ -1370,7 +1373,7 @@ const fire = async (el, type, ev) => { for (const fn of el.on[type] || []) await
     if (!L.tasks.some((x) => x.name === name && x.goal === 'Tidy the docs.')) throw new Error('the task is created');
     B.goalField = 'text';
   });
-  await check('when ax apply fails, the form stays with what AX said; a setup network AX on this computer refuses says what to do instead', async () => {
+  await check('when ax create fails, the form stays with what AX said; a setup network AX on this computer refuses says what to do instead', async () => {
     B.noAx = true;
     await go(p, '#/new');
     L.draft.goal = 'Anything.';
@@ -1386,22 +1389,30 @@ const fire = async (el, type, ev) => { for (const fn of el.on[type] || []) await
     await settle();
     if (L.draft.error !== "AX on this computer doesn't support a setup network yet. Set Setup network to None: setup then uses the task's own network.") throw new Error(L.draft.error);
     if (docOf(axDocs(B.applied[B.applied.length - 1]), 'Workspace').spec.setup.gateway.name !== 'review-bot-gw') throw new Error('the YAML names it');
-    /* ax apply made the Gateway before AX refused the Workspace: Studio deletes it again, so nothing is left behind. */
+    /* ax create made the Gateway before AX refused the Workspace: Studio deletes it again, so nothing is left behind. */
     const gwName = 'gw-' + api.liveDraftName(L.draft);
     if (!B.posts.some((x) => x.path === '/api/gateways/delete' && x.body.name === gwName) || B.gatewayList.some((x) => x.metadata.name === gwName)) throw new Error('the Gateway it made is gone again');
+    /* Create-only: when a Workspace already exists, AlreadyExists keeps the existing Workspace intact and cleans up only the Gateway this run created. */
+    B.prewarm = true;
+    const wsName = 'ws-' + api.liveDraftName(L.draft);
+    B.workspaces.push({ kind: 'Workspace', metadata: { name: wsName, atespace: 'default' }, status: { phase: 'Ready' } });
+    await api.liveNewRun();
+    await settle();
+    if (!/already exists/i.test(L.draft.error)) throw new Error('expected AlreadyExists, got: ' + L.draft.error);
+    if (!B.workspaces.some((x) => x.metadata.name === wsName)) throw new Error('pre-existing workspace must not be deleted on AlreadyExists');
+    if (B.gatewayList.some((x) => x.metadata.name === gwName)) throw new Error('newly created gateway must be cleaned up when workspace create fails with AlreadyExists');
+    B.workspaces.pop();
     /* A task file with spec.retry: AX says it doesn't support it yet, and Studio shows what AX said. */
     Object.assign(L.draft, { raw: true, yaml: 'apiVersion: ax.io/v1alpha1\nkind: Task\nmetadata:\n  name: "retry-me"\nspec:\n  retry:\n    maxRetries: 2\n' });
     await api.liveNewRun();
     await settle();
-    if (L.draft.error !== 'applying document 1: rpc error: code = Unimplemented desc = spec.retry is not supported yet') throw new Error(L.draft.error);
+    if (L.draft.error !== 'creating document 1: rpc error: code = Unimplemented desc = spec.retry is not supported yet') throw new Error(L.draft.error);
     L.draft.raw = false;
     /* An AX that sets workspaces up before their tasks takes it. */
-    B.prewarm = true;
     B.failWsSetup = true;
     await api.liveNewRun();
     await settle();
     B.failWsSetup = false;
-    const wsName = 'ws-' + api.liveDraftName(L.draft);
     if (!/git clone failed/.test(L.draft.error) || B.workspaces.some((x) => x.metadata.name === wsName) || B.gatewayList.some((x) => x.metadata.name === gwName)) {
       throw new Error('Failed pre-warm workspace and Gateway cleaned up so retry is not stuck');
     }

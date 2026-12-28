@@ -798,7 +798,7 @@ func stageFor(line string) string {
 		return "kind"
 	case strings.Contains(line, "WorkerPool"):
 		return "workers"
-	case strings.Contains(line, "ax-postgres") || strings.Contains(line, "ax-server") || strings.Contains(line, "AX is ready") || strings.Contains(line, "Substrate permissions"):
+	case strings.Contains(line, "Deploying ax-postgres") || strings.Contains(line, "ax-server") || strings.Contains(line, "AX is ready") || strings.Contains(line, "Substrate permissions"):
 		return "ax"
 	case strings.Contains(line, "Substrate"):
 		return "substrate"
