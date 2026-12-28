@@ -17,6 +17,7 @@ package studio
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -25,6 +26,7 @@ import (
 	"github.com/google/ax/pkg/apis/v1alpha1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -124,6 +126,89 @@ func TestListsFollowPageTokens(t *testing.T) {
 		if stub.pageSize != listPageSize {
 			t.Errorf("%s are listed with page size %d, want %d", kind, stub.pageSize, listPageSize)
 		}
+	}
+}
+
+// Regression test for agentexecutor/studio#59: an atespace whose full task list
+// exceeds gRPC's 4 MiB default message size paginates cleanly in listPageSize
+// chunks without ResourceExhausted, and single responses >4 MiB also succeed
+// via the raised client receive limit.
+func TestListTasksLargeResponsePaginatesWithoutResourceExhausted(t *testing.T) {
+	h, cookie, _, stub := newTaskTestServer(t)
+	const (
+		totalTasks   = 400
+		payloadBytes = 12 * 1024 // ~4.8 MiB serialized across all 400 tasks (> 4 MiB gRPC default)
+	)
+	bigGoal := strings.Repeat("x", payloadBytes)
+
+	stub.mu.Lock()
+	stub.tasks = make(map[string]*v1alpha1.Task, totalTasks)
+	var fullResp v1alpha1.ListTasksResponse
+	for i := 0; i < totalTasks; i++ {
+		name := fmt.Sprintf("task-%04d", i)
+		task := &v1alpha1.Task{
+			ApiVersion: "ax.io/v1alpha1",
+			Kind:       "Task",
+			Metadata:   &v1alpha1.ObjectMeta{Name: name, Atespace: "default"},
+			Spec:       &v1alpha1.TaskSpec{Goal: &v1alpha1.Goal{Text: bigGoal}},
+			Status:     &v1alpha1.TaskStatus{State: v1alpha1.TaskState_TASK_STATE_SUSPENDED},
+		}
+		stub.tasks["default/"+name] = task
+		fullResp.Tasks = append(fullResp.Tasks, task)
+	}
+	stub.listCalls = 0
+	stub.mu.Unlock()
+
+	if totalSize := proto.Size(&fullResp); totalSize <= 4*1024*1024 {
+		t.Fatalf("test fixture total serialized size = %d bytes, want > 4 MiB", totalSize)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/api/tasks?context=ax-local&atespace=default", nil)
+	req.AddCookie(cookie)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/tasks returned %d: %s", rec.Code, rec.Body.String())
+	}
+	var got struct {
+		Tasks []struct {
+			Metadata struct{ Name string } `json:"metadata"`
+		} `json:"tasks"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decoding response: %v", err)
+	}
+	if len(got.Tasks) != totalTasks {
+		t.Fatalf("got %d tasks, want %d", len(got.Tasks), totalTasks)
+	}
+	stub.mu.Lock()
+	calls, pageSize := stub.listCalls, stub.pageSize
+	stub.mu.Unlock()
+	wantCalls := (totalTasks + listPageSize - 1) / listPageSize
+	if pageSize != listPageSize {
+		t.Errorf("ListTasks requested page_size=%d, want %d", pageSize, listPageSize)
+	}
+	if calls != wantCalls {
+		t.Errorf("ListTasks made %d paginated RPCs, want %d", calls, wantCalls)
+	}
+
+	// Defensive client receive limit: a single response larger than gRPC's
+	// default 4 MiB cap (here a 5 MiB Task) still decodes without ResourceExhausted.
+	stub.mu.Lock()
+	stub.tasks["default/huge-task"] = &v1alpha1.Task{
+		ApiVersion: "ax.io/v1alpha1",
+		Kind:       "Task",
+		Metadata:   &v1alpha1.ObjectMeta{Name: "huge-task", Atespace: "default"},
+		Spec:       &v1alpha1.TaskSpec{Goal: &v1alpha1.Goal{Text: strings.Repeat("y", 5*1024*1024)}},
+		Status:     &v1alpha1.TaskStatus{State: v1alpha1.TaskState_TASK_STATE_RUNNING},
+	}
+	stub.mu.Unlock()
+	getReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/api/tasks/get?context=ax-local&atespace=default&name=huge-task", nil)
+	getReq.AddCookie(cookie)
+	getRec := httptest.NewRecorder()
+	h.ServeHTTP(getRec, getReq)
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("GET /api/tasks/get (>4 MiB task) returned %d: %s", getRec.Code, getRec.Body.String())
 	}
 }
 

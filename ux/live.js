@@ -907,16 +907,18 @@ function liveSorted() {
   return [].concat(...groups);
 }
 /** Why the last task list failed, as far as the error tells: AX isn't on that cluster ("missing"), AX there and this
-    Studio were built from different versions of AX's API and can't read each other's data ("versions"), or AX
-    couldn't be reached ("unreachable"). */
+    Studio were built from different versions of AX's API and can't read each other's data ("versions"), AX sent a
+    response larger than Studio's receive limit ("tooLarge"), or AX couldn't be reached ("unreachable"). */
 function liveErrorKind() {
   if (/(services|namespaces) "[^"]+" not found/i.test(LIVE.error)) return 'missing';
   if (/failed to unmarshal|invalid wire-format/i.test(LIVE.error)) return 'versions';
+  if (/received message larger than max/i.test(LIVE.error)) return 'tooLarge';
   return 'unreachable';
 }
 const LIVE_ERROR_WORDS = {
   missing: { summary: "AX isn't on this cluster yet.", foot: 'AX is not installed' },
   versions: { summary: "Studio can't read what AX sent.", foot: 'A different AX version' },
+  tooLarge: { summary: 'The response from AX was too large for Studio to read.', foot: 'Response too large' },
   unreachable: { summary: "Studio can't reach AX right now.", foot: "Can't reach AX" },
 };
 /** A banner for "this didn't work": what AX said, and the command that asks the same. `extra` is one more button. */
@@ -1044,7 +1046,8 @@ function liveListProblemHTML() {
   const where = esc(LIVE.context || 'this cluster');
   return kind === 'missing' ? liveProblemHTML(`AX isn't installed on ${where}`, `Repair it on Local cluster, then try again. What AX Studio got: ${LIVE.error}`, 'ax local start')
     : kind === 'versions' ? liveProblemHTML(`AX on ${where} and AX Studio are different versions`, `They can't read each other's data. Update the older one so the two match. What AX Studio got: ${LIVE.error}`, '')
-      : liveProblemHTML(`Can't reach AX on ${where}`, LIVE.error, liveCmd(['get', 'tasks']));
+      : kind === 'tooLarge' ? liveProblemHTML(`AX on ${where} sent a response larger than Studio's limit`, LIVE.error, liveCmd(['get', 'tasks']))
+        : liveProblemHTML(`Can't reach AX on ${where}`, LIVE.error, liveCmd(['get', 'tasks']));
 }
 function liveSampleBtnHTML(primary) {
   return `<button type="button" class="btn${primary ? ' primary' : ''}" data-action="live-sample-task" id="live-sample" ${LIVE.sampleBusy ? 'disabled' : ''} title="A shell on AX's runner image, with debug on">${icon(LIVE.sampleBusy ? 'loader' : 'play', 'sm')}${LIVE.sampleBusy ? 'Starting…' : 'Try a sample task'}</button>`;

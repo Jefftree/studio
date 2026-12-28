@@ -32,9 +32,10 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// listPageSize is how many resources one List call asks for. ax-server's own
-// default is 50, and it returns at most 1000.
-const listPageSize = 500
+// listPageSize is how many resources one List call asks for. It matches
+// ax-server's default page size (50) so large atespaces paginate cleanly
+// without pushing a single List response over gRPC's receive limit.
+const listPageSize = 50
 
 // listAll returns every resource of a list, following next page tokens until
 // the last page, as `ax get` does.

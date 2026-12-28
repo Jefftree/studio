@@ -1546,6 +1546,15 @@ const fire = async (el, type, ev) => { for (const fn of el.on[type] || []) await
     L.error = before;
     return v;
   });
+  await check('when a response exceeds the gRPC message limit, the page reports the size error instead of unreachable', async () => {
+    const before = L.error;
+    L.error = 'grpc: received message larger than max (4267404 vs. 4194304)';
+    const v = api.liveViewHome();
+    need(v.html, ["AX on ax-local sent a response larger than Studio's limit", 'received message larger than max (4267404 vs. 4194304)', 'The response from AX was too large for Studio to read.', 'ax --context ax-local get tasks', 'data-action="live-refresh"']);
+    never(v.html, ["Can't reach AX"]);
+    L.error = before;
+    return v;
+  });
   await check("a local cluster without AX says AX isn't installed there, with the command that repairs it", async () => {
     const before = L.error;
     L.error = 'kubectl port-forward exited for context "ax-local": Error from server (NotFound): services "ax-server" not found';

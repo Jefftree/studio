@@ -23,6 +23,10 @@ import (
 	"google.golang.org/grpc"
 )
 
+// maxAXRecvMsgSize caps a single gRPC response from ax-server. gRPC's default
+// 4 MiB limit is easily tripped by large lists or tasks with big specs/configs.
+const maxAXRecvMsgSize = 32 * 1024 * 1024 // 32 MiB
+
 // ServerResolver resolves the address of the ax-server that opts selects. The
 // default is the ax client's ServerURL, which shares its port-forwards with
 // the ax CLI.
@@ -47,5 +51,7 @@ func (s *Server) dialAXForContext(ctx context.Context, kubeCtx string) (v1alpha1
 	if err != nil {
 		return nil, nil, err
 	}
-	return axclient.Dial(ctx, axclient.Options{ServerURL: serverURL})
+	return axclient.Dial(ctx, axclient.Options{ServerURL: serverURL},
+		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(maxAXRecvMsgSize)),
+	)
 }

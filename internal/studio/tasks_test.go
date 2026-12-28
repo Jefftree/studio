@@ -45,6 +45,7 @@ type taskStubServer struct {
 	workspaces map[string]*v1alpha1.Workspace
 	models     []*v1alpha1.Model // nil is one model, gemini-flash
 	pageSize   int32             // the page size the last List asked for
+	listCalls  int               // number of List RPCs served via stubPage
 	maxPage    int               // if set, the most a List returns in one page
 }
 
@@ -52,6 +53,7 @@ type taskStubServer struct {
 // and the token of the page after it. The caller holds s.mu.
 func stubPage[T interface{ GetMetadata() *v1alpha1.ObjectMeta }](s *taskStubServer, items []T, pageSize int32, pageToken string) ([]T, string, error) {
 	s.pageSize = pageSize
+	s.listCalls++
 	sort.Slice(items, func(i, j int) bool { return items[i].GetMetadata().GetName() < items[j].GetMetadata().GetName() })
 	offset := 0
 	if pageToken != "" {
